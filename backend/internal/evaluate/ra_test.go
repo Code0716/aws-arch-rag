@@ -33,7 +33,11 @@ Reference architecture                                 10
 Serverless Applications Lens                           AWS Well-Architected Framework
 
    after the page break, using Amazon DynamoDB too.
-3. AWS Lambda runs the logic.
+3. AWS Lambda runs the logic,
+   3.5 times faster than before.
+10.AWS IoT allows devices to connect, and
+   keeps them in sync.
+11.Amazon Pinpoint sends messages.
 
 Conﬁguration notes
 • Use Amazon CloudWatch Logs here, which is not in the diagram.
@@ -70,11 +74,27 @@ func TestExtractRA(t *testing.T) {
 		}
 	})
 	t.Run("番号付きの説明はページ跨ぎの途中の空行で切れない", func(t *testing.T) {
-		if len(rest.Steps) != 3 {
+		if len(rest.Steps) != 5 {
 			t.Fatalf("Steps = %q", rest.Steps)
 		}
 		if !strings.Contains(rest.Steps[1], "after the page break, using Amazon DynamoDB too.") {
 			t.Errorf("項目2が途中で切れた: %q", rest.Steps[1])
+		}
+	})
+	t.Run("10 番以降のピリオドの後ろにスペースがない項目も拾う", func(t *testing.T) {
+		if !strings.HasPrefix(rest.Steps[3], "10.AWS IoT allows devices to connect, and keeps them in sync.") {
+			t.Errorf("10番が拾えていない（または続きの行が欠けた）: %q", rest.Steps)
+		}
+		if !strings.HasPrefix(rest.Steps[4], "11.Amazon Pinpoint") {
+			t.Errorf("11番が拾えていない: %q", rest.Steps)
+		}
+		if !slices.Contains(serviceNames(rest.Services), "AWS IoT") {
+			t.Errorf("AWS IoT がサービスに入っていない: %v", serviceNames(rest.Services))
+		}
+	})
+	t.Run("折り返し行の小数（3.5 times）を新しい項目と誤認しない", func(t *testing.T) {
+		if !strings.Contains(rest.Steps[2], "3.5 times faster than before.") {
+			t.Errorf("項目3の続きの行が別項目になった: %q", rest.Steps)
 		}
 	})
 	t.Run("ページの見出し・ページ番号の行は混ざらない", func(t *testing.T) {
@@ -136,19 +156,29 @@ func TestMatchLensSections(t *testing.T) {
 	}
 }
 
-// 実物の Lens が手元にあるときだけ、6シナリオがすべて取れて、図の説明が空でないことを確かめる。
+// 実物の Lens が手元にあるときだけ、6シナリオがすべて取れて、番号付きの説明が最後の番号まで揃うことを確かめる。
+// 別の場所にあるときは LENS_TXT でパスを指定する。
 func TestExtractRARealLens(t *testing.T) {
-	raw, err := os.ReadFile("../../../data/raw/wellarchitected-serverless-applications-lens.txt")
+	path := os.Getenv("LENS_TXT")
+	if path == "" {
+		path = "../../../data/raw/wellarchitected-serverless-applications-lens.txt"
+	}
+	raw, err := os.ReadFile(path)
 	if err != nil {
-		t.Skip("Lens のテキストが無いのでスキップ（make extract で作る）")
+		t.Skip("Lens のテキストが無いのでスキップ（make extract で作る。別の場所なら LENS_TXT で指定）")
 	}
 	got, err := ExtractRA(string(raw))
 	if err != nil {
 		t.Fatal(err)
 	}
+	// 原文の図の説明の最後の番号。10 番以降を取りこぼすと、この数に届かない
+	wantSteps := map[string]int{"RESTful microservices": 4, "Alexa skills": 14, "Mobile backend": 11}
 	for _, s := range got {
 		if len(s.Figures) == 0 || len(s.Services) == 0 {
 			t.Errorf("%s: Figures=%d Services=%d", s.Name, len(s.Figures), len(s.Services))
+		}
+		if want, ok := wantSteps[s.Name]; ok && len(s.Steps) != want {
+			t.Errorf("%s: Steps = %d 件, want %d", s.Name, len(s.Steps), want)
 		}
 	}
 }

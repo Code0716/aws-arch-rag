@@ -56,9 +56,11 @@ type numberedLine struct {
 var (
 	pageHeaderRe = regexp.MustCompile(`^Serverless Applications Lens\s+AWS Well-Architected Framework$`)
 	pageFooterRe = regexp.MustCompile(`^\S.*\s{3,}\d+$`)
-	stepStartRe  = regexp.MustCompile(`^\d+\.\s+\S`)
-	figureRe     = regexp.MustCompile(`^Figure \d+:`)
-	serviceRe    = regexp.MustCompile(`\b(?:Amazon|AWS)(?:\s+[A-Z][A-Za-z0-9-]*)+`)
+	// 番号付きの項目の始まり。原文は 1〜9 番が「1. Text」、10 番以降が「10.Text」とスペースがない。
+	// 折り返し行の小数（「3.5 times」）を項目と誤認しないよう、ピリオドの後ろはスペースか英字に限る。
+	stepStartRe = regexp.MustCompile(`^\d+\.(?:\s+\S|[A-Za-z])`)
+	figureRe    = regexp.MustCompile(`^Figure \d+:`)
+	serviceRe   = regexp.MustCompile(`\b(?:Amazon|AWS)(?:\s+[A-Z][A-Za-z0-9-]*)+`)
 )
 
 // 接頭辞なしで書かれやすいサービス名。接頭辞付きで拾えたものに含まれていなければ、別枠で出す。
