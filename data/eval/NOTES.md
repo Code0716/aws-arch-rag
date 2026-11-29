@@ -1,0 +1,138 @@
+# 評価の調査メモ（Phase 0）
+
+評価の仕組みを既存の基盤（`backend/cmd/eval`、`backend/internal/evaluate`、`data/eval/cases.yaml`）の拡張で作るための、調査結果と質問。
+このフェーズではコードを変更していない。数字は DB `rag`（2026-11-29 時点）と README、コードから読み取った値で、出典を併記する。
+
+配置について: 引き継ぎ文書は `evals/` と `internal/eval/` を新設する構成だったが、評価の基盤がすでに `data/eval/`・`backend/cmd/eval`・`backend/internal/evaluate` にあるため、そこへ足す。評価が2系統に分かれるのを避けるため。
+
+## 1. 処理の流れ
+
+`POST /api/propose`（`backend/internal/server/server.go`）
+
+1. 入力を検証する（空はエラー、4000文字まで、ボディは 64KiB まで）
+2. `Retriever.Search(requirements, k)`: 要件を Voyage で埋め込み、pgvector で上位 k 件を取る（k は `Server.K`、未設定なら 8）。SSE で `retrieved`（id・score・pillar・section・source）を流す
+3. `Generator.Generate(requirements, hits)`: プロンプトを組み立て、Claude を JSON outputs で呼ぶ。`delta`（文字数だけ）を流す
+4. `ParseProposal` で必須項目を検証し、`FilterCitations` で取得していない chunk_id を取り除く。SSE で `result`（Proposal）を流す
+
+| 項目 | 場所 |
+|---|---|
+| 検索 | `retrieve.Retriever.Search(ctx, query, k) (Result, error)`（`retrieve/retrieve.go:47`）。`Result.Hits` は `[]store.Hit{ID, Score, Source, Pillar, Section, Content}` |
+| 生成 | `generate.Generator.Generate(ctx, requirements, hits, onText) (Proposal, Usage, error)`（`generate/generate.go:74`）。`LLM` はインターフェース（`Stream`）なので fake に差し替えられる |
+| HTTP を通さず呼べるか | 呼べる。`cmd/eval/main.go` がすでにそうしている |
+| model | 環境変数 `CLAUDE_MODEL`（`config.LoadServer` で必須）。翻訳は `TRANSLATE_MODEL` |
+| max_tokens | 生成は 16000 固定（`generate/anthropic.go`）、翻訳は 2000 固定。環境変数では変えられない |
+| temperature | 指定なし（API の既定値） |
+| 出力の形 | JSON outputs（`output_config.format`）で `proposalSchema` に適合する JSON。`mermaid` は文字列フィールド |
+| 検索の閾値 | **なし**。類似度が低くても、常に上位 k 件を返す（`store.Search` は `ORDER BY embedding <=> $1 LIMIT $2` だけ） |
+
+k の違いに注意: サーバーの既定は 8、`make evaluate` の `-k` の既定は 5。生成の評価は `-generate` を付けたときだけ走り、検索は最大の k で1回だけ行う。
+
+### ID の扱い（expected_docs の代わり）
+- `chunks.id` は BIGSERIAL の整数で、取り込みのたびに変わる。**テストケースには書けない。**
+- 照合は `store.Hit.Section` の大文字小文字を無視した部分一致で行う（既存の `SectionRecall`）。`expect.sections` に BP ID（例: `REL10-BP01`）か見出しの一部を書く。
+- Framework の Section は `REL09-BP03 Perform data backup automatically / Implementation guidance` のように BP の見出しが前に付く（`chunk.qualifySection`）。
+- **Serverless Lens の Section は BP ID ではなく、図のキャプションや節名**（後述の「質問 1」）。
+
+## 2. ナレッジベースの構成
+
+DB `rag`（英語のみ、チャンク 512 トークン／重なり 64、見出しは埋め込まない既定）。
+
+| 文書 | 区分 | チャンク数 | 割合 |
+|---|---|---|---|
+| framework | general | 418 | 20.4% |
+| framework | reliability | 403 | 19.7% |
+| framework | security | 321 | 15.7% |
+| framework | operational-excellence | 227 | 11.1% |
+| framework | cost-optimization | 213 | 10.4% |
+| framework | performance-efficiency | 170 | 8.3% |
+| framework | sustainability | 149 | 7.3% |
+| serverless-lens | serverless-lens | 149 | 7.3% |
+
+合計 2050。Framework 本体 1901（92.7%）、Serverless Lens 149（7.3%）。異なる見出しの数は Framework 1007、Lens 85。
+
+## 3. 「上位の 43%」の測り方
+
+- 出典: README の「recall が 0 のケースの調査」の節。
+- 対象: recall が 0 だった4ケース（`ec-site-availability-cost` / `log-analytics-cost` / `data-lake-batch` / `startup-mvp`）の上位10件、計40枠。
+- 結果: 40枠のうち17枠（43%）が `general` か `serverless-lens`。
+- **偏りがある。** recall が 0 のケースだけを選んで数えている。全15ケースでは測っていない。
+- 比較の目安: ナレッジ全体での general + serverless-lens の割合は 27.7%（418+149 / 2050）。上位ではおよそ 1.5 倍多く出ている。
+
+## 4. 「精度を下げている」と判断した根拠
+
+- **根拠は観察だけで、因果は検証していない。**
+- 正解の物差しは `cases.yaml` の `expect.sections`（Framework の BP の見出し）。比べたのは、正解の順位が10位以内に入らないという事実と、上位を占める文書の観察。
+- 外したり降格したりして recall が上がるか、という比較実験はしていない。
+- 物差しの側の問題もありうる。期待値が Framework の BP に偏っていれば、Lens や general が上位に来ること自体が「外れ」と数えられる。それが実際に役に立たない文書なのかは、生成の目視確認をしないと分からない（バックログの1番）。
+- 結論: 仮説の段階。検索の調整はベースラインを取ったあとに、eval 上の実験として行う。**Serverless Lens は cases.yaml の正解の元資料なので、除外も降格もしない。**
+
+## 5. 埋め込みモデルと言語
+
+- `voyage-4`、1024次元（`EMBED_MODEL`・`EMBED_DIM` の既定）。
+- 日本語の質問で英語の文書を検索した結果（README、15ケース）
+
+| 条件 | 見出し recall@3 / @5 / @10 | MRR |
+|---|---|---|
+| そのまま（baseline） | 0.189 / 0.228 / 0.294 | 0.404 |
+| 英訳してから検索（3回平均） | 0.161 / 0.239 / 0.352 | 0.416 |
+
+- 英訳で改善したのは recall@10 だけ（3回とも baseline を上回った）。@3・@5・MRR は揺れの範囲。
+- recall が 0 の4ケースでは、14件の期待のうち10件で順位が上がり、4件は下がった。10位以内に入る期待は増えていない。
+- 所見: **言語が主因だとは言えない。** ただし多言語の検索性能そのものを単独で測った実験はないので、「日本語の質問でも英語の文書をよく拾える」とまでは言えない。
+
+## 6. Framework 本体（英語版）
+
+- ナレッジに**残っている**（1901チャンク）。
+- 外したのは Framework の**日本語版**（2024-11-06 版。英語の最新版と BP の番号・中身がずれていた）だけ。
+- Serverless Lens（英語）は本文の Publication date が 2022-07-14（表紙の Copyright は 2026）。古さを理由に外したことはない。
+
+## 7. 検索の調整案と実装コスト
+
+ベースラインを取ったあとに、eval 上の実験として行う。ここでは実装しない。
+
+| 案 | コスト | 備考 |
+|---|---|---|
+| 区分ごとの件数上限（上位 k 件のうち general / lens は n 件まで） | 小 | 多めに取ってから絞る。`retrieve` に閉じる |
+| 同じ BP は上位 k 件で 1〜2 件まで | 小 | Section から BP ID を取ってまとめる。Lens の見出しには BP ID がないので Framework だけが対象 |
+| 区分ごとの降格（スコアに係数を掛ける） | 小 | 係数の決め方が恣意的になる |
+| リランキング（Voyage rerank か LLM） | 中 | API が1つ増える。呼び出しごとに費用がかかる |
+| ハイブリッド検索（全文検索と組み合わせる） | 中〜大 | tsvector の migration と取り込み直し、スコアの融合が要る |
+| 翻訳をサーバーにも適用する | 小 | PR#13 の部品を流用。`TRANSLATE_MODEL` が未設定なら無効にする形。効果は recall@10 だけ |
+
+## 8. 範囲外の質問に、今のアプリがどう応答するか
+
+コードを読んだだけで、実際には呼び出していない（課金されるため）。以下は**コードから読み取れる範囲**で、実際の応答は未確認。
+
+- 検索に閾値がないので、範囲外の要件（ML 基盤、ハイブリッド構成など）でも、無関係なチャンクが上位 k 件そのまま渡る。
+- システムプロンプトにあるのは「`<documents>` に基づいて書く」「根拠となるチャンクが無い主張は `chunk_ids` を空配列にする」「存在しない chunk_id は書かない」だけ。
+- **「ナレッジに根拠がない」と利用者に伝える指示はない。** `concerns` と `questions` の欄はあるが、根拠不足を書くよう求める文はない。
+- スキーマは `rationale` に最低件数がなく、`chunk_ids` は空配列を許す。つまり、根拠なしで書く経路は仕組み上ある。
+- 仮説（未検証）: モデルは、手元の無関係なチャンクを根拠として引用するか、チャンクなしで一般知識から書くかのどちらかになる。どちらになるかは実行してみないと分からない。
+
+## 9. 範囲外ケースの機械チェック案
+
+### 引用 ID が取得したチャンクに含まれるか
+- **既存の `DroppedIDs` で足りる。** `Generate` が `FilterCitations` で、取得していない chunk_id を取り除き、その一覧を `Usage.DroppedIDs` に入れる。`eval` はいま件数だけ記録している。
+- 注意: 取り除いた後の Proposal には不正な ID が残らないので、あとから再検査できない。Phase 2 の `outputs.jsonl` に `DroppedIDs` の一覧そのものを保存する。
+- 限界: 取得したがケースと無関係なチャンクを引用していても、この検査は通る。それは grounding の判定（judge と人手）の役目。
+
+### 根拠不足を明示しているか（判定方法の案）
+現状のプロンプトには、そう書く指示がないので、**今のアプリがやらないことは十分ありうる**。それ自体が測るべき結果。
+
+| 案 | 内容 | 長所 | 短所 |
+|---|---|---|---|
+| A. 引用の少なさ | rationale のうち chunk_ids が空の割合、引用の総数 | 機械的で判定が一意 | 「根拠不足を述べたか」ではなく間接的 |
+| B. 語句の検出 | concerns / questions / summary に「ナレッジに記載がない」「根拠が不足」などの語があるか | 機械的 | 語句のリストを先に決める必要がある。言い換えに弱い |
+| C. judge の項目 | 範囲外ケースだけ「根拠がないことを明示したか」を judge が判定 | 言い換えに強い | 費用がかかり、judge のブレが入る |
+
+おすすめは A と B を機械チェックにして、C は Phase 4 で範囲外ケースだけに足す形。B の語句リストは、最初の実行結果を見てから決める。
+プロンプトを直す（根拠不足を明示させる）のは、現状を測ったあとの別の実験とする。「既存の挙動は変えない」ルールのため、評価の中では変えない。
+
+## 質問（推測で埋めていないもの）
+
+1. **Lens のシナリオと見出しの対応。** Lens のチャンクの Section は、BP ID ではなく図のキャプションや節名になっている。例: `Figure 1: Reference architecture for RESTful microservices`（2チャンク）、`Figure 3: Reference architecture for an Alexa Skill`（4チャンク）、`Reference architecture`（2チャンク、どのシナリオか見出しだけでは分からない）。さらに、シナリオの前提（Characteristics）は別の見出しの下にある可能性がある。
+   → `expect.sections` に何を書くかは、Phase 1 の抽出（`-extract-ra`）で見出しとシナリオの対応を出してから、TS と決める。
+2. ~~範囲外ケースの判定~~ → **決定（2026-11-29）**: 案 A（引用の少なさ）と案 B（語句の検出）を機械チェックにし、案 C（judge）は Phase 4 で範囲外ケースだけに足す。B の語句リストは最初の実行結果を見てから決める。
+3. **生成のモデル。** 本番は Opus。評価の生成を Sonnet に下げるか（本番も下げるか）は未決定。Phase 2 の費用の見積もりの後に決める。
+4. **単価。** 費用の計算は、Phase 2 で claude-api スキルの最新の価格表を見て行う。ここには書かない。
+5. ~~ブランチ~~ → **決定（2026-11-29）**: `main` から `feat/eval-phase0-notes` を切ってコミットする。
