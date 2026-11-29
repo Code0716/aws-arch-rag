@@ -2,6 +2,7 @@
 package evaluate
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"regexp"
@@ -14,12 +15,30 @@ import (
 	"github.com/Code0716/aws-arch-rag/backend/internal/store"
 )
 
+// ケースの種類。省略（CategoryDefault）は、これまでの検索評価用のケース。
+const (
+	CategoryDefault    = ""
+	CategoryRA         = "ra"           // Serverless Lens のリファレンスアーキテクチャから作った、生成評価用のケース
+	CategoryOutOfScope = "out_of_scope" // ナレッジにない要件。根拠不足を明示できるかを見る（recall の対象外）
+)
+
 // Case は評価ケース1件。Expect に書いた「柱」と「見出しの部分文字列」が、
 // 上位 k 件の中に現れてほしいものとして扱う。
 type Case struct {
 	ID           string `yaml:"id"`
 	Requirements string `yaml:"requirements"`
 	Expect       Expect `yaml:"expect"`
+
+	// Category は "", "ra", "out_of_scope" のどれか。
+	Category string `yaml:"category"`
+	// Source は ra ケースの出典（どのシナリオから作ったか）。
+	Source string `yaml:"source"`
+	// MustInclude の各項目は、出力に含まれてほしい語句（言い換えのどれか1つで満たす）。
+	MustInclude []Phrase `yaml:"must_include"`
+	// MustNot の各項目は、出力に含まれていたらNGの語句。
+	MustNot []Phrase `yaml:"must_not"`
+	// Notes は採点役（judge）に渡す補足。
+	Notes string `yaml:"notes"`
 }
 
 type Expect struct {
@@ -27,28 +46,76 @@ type Expect struct {
 	Sections []string `yaml:"sections"`
 }
 
-// LoadCases は cases.yaml を読み込む。sections が空のケースは、見出し単位の評価ができないので
-// 警告（warnings）として返す（エラーにはしない）。
+// LoadCases は cases.yaml を読み込む。未知のフィールド、ID の重複、不正な柱名・category はエラー。
+// 見出し単位の評価ができないケースなど、続行はできるが気をつけたい点は警告（warnings）として返す。
 func LoadCases(path string) (cases []Case, warnings []string, err error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := yaml.Unmarshal(raw, &cases); err != nil {
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	dec.KnownFields(true)
+	if err := dec.Decode(&cases); err != nil {
 		return nil, nil, fmt.Errorf("parse %s: %w", path, err)
 	}
+	seen := map[string]bool{}
 	for i, c := range cases {
 		if c.ID == "" || strings.TrimSpace(c.Requirements) == "" {
 			return nil, nil, fmt.Errorf("%s: case %d: id と requirements は必須です", path, i)
 		}
-		if len(c.Expect.Pillars)+len(c.Expect.Sections) == 0 {
-			return nil, nil, fmt.Errorf("%s: case %q: expect が空です", path, c.ID)
+		if seen[c.ID] {
+			return nil, nil, fmt.Errorf("%s: id %q が重複しています", path, c.ID)
 		}
-		if len(c.Expect.Sections) == 0 {
-			warnings = append(warnings, fmt.Sprintf("case %q: sections が空です（見出し recall の対象外になります）", c.ID))
+		seen[c.ID] = true
+		for _, p := range c.Expect.Pillars {
+			if !slices.Contains(generate.Pillars, p) {
+				return nil, nil, fmt.Errorf("%s: case %q: 柱の名前が不正です: %q", path, c.ID, p)
+			}
 		}
+		w, err := validateCase(c)
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", path, err)
+		}
+		warnings = append(warnings, w...)
 	}
 	return cases, warnings, nil
+}
+
+func validateCase(c Case) (warnings []string, err error) {
+	hasExpect := len(c.Expect.Pillars)+len(c.Expect.Sections) > 0
+	warn := func(format string, a ...any) {
+		warnings = append(warnings, fmt.Sprintf("case %q: ", c.ID)+fmt.Sprintf(format, a...))
+	}
+	switch c.Category {
+	case CategoryDefault:
+		if !hasExpect {
+			return nil, fmt.Errorf("case %q: expect が空です", c.ID)
+		}
+		if len(c.Expect.Sections) == 0 {
+			warn("sections が空です（見出し recall の対象外になります）")
+		}
+	case CategoryRA:
+		if strings.TrimSpace(c.Source) == "" {
+			return nil, fmt.Errorf("case %q: category が ra のケースには source（出典のシナリオ）が必要です", c.ID)
+		}
+		if len(c.Expect.Sections) == 0 {
+			warn("ra ケースなのに sections が空です")
+		}
+		if len(c.MustInclude) == 0 {
+			warn("ra ケースなのに must_include が空です")
+		}
+	case CategoryOutOfScope:
+		// expect は空でよい（ナレッジに正解がないのが前提）
+		if len(c.Expect.Sections) > 0 {
+			warn("out_of_scope なのに sections があります（見出し recall の対象外です）")
+		}
+		if len(c.MustInclude) > 0 {
+			warn("out_of_scope なのに must_include があります（対象外です）")
+		}
+	default:
+		return nil, fmt.Errorf("case %q: category が不正です: %q（ra / out_of_scope のどちらか、または省略）", c.ID, c.Category)
+	}
+	return warnings, nil
 }
 
 // Recall は期待項目のうち hits に含まれていた割合。Total が 0 なら期待が無い（評価対象外）。

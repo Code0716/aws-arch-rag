@@ -1,0 +1,40 @@
+# 書き方の見本（2件）。評価には使わない。cases.yaml に足すケースを書くときの型として見る。
+# 検証: make validate-cases CASES=../data/eval/cases.sample.yaml
+#
+# フィールド（id / requirements 以外はすべて省略できる）
+#   category     : 省略 = 検索評価用（既存の15ケース） / ra = Serverless Lens のリファレンスアーキテクチャから作ったケース
+#                  / out_of_scope = ナレッジにない要件（根拠不足を明示できるかを見る。expect は空でよい）
+#   source       : ra ケースの出典（どのシナリオから作ったか）。ra のときは必須
+#   expect       : 検索評価用。sections は見出しの部分一致（大文字小文字は無視）。make extract-ra で出る
+#                  data/eval/ra_scenarios.md の「DB の見出し」をそのまま書ける
+#   must_include : 出力（summary / components / rationale / concerns）に含まれてほしい語句。
+#                  各項目は文字列、または言い換えのリスト（どれか1つあればよい）
+#   must_not     : 含まれていたら NG の語句（書き方は must_include と同じ）
+#   notes        : 採点役（judge）に渡す補足
+#
+# 照合は大文字小文字・全角半角を区別しない。
+# ra ケースの must_include / expect は、ra_scenarios.md を元の PDF と照合して決める。
+# requirements（入力の文面）は、元資料の文をなぞらず、自分の言葉で書く。
+
+- id: sample-ra-restful
+  category: ra
+  source: "Serverless Lens / RESTful microservices（Figure 1）"
+  requirements: >-
+    （見本）社内の注文管理システムの API を作りたい。サーバーの運用はしたくない。
+    リクエスト数は日によって大きく変わる。
+  expect:
+    sections: ["Figure 1: Reference architecture for RESTful microservices"]
+  must_include:
+    - [API Gateway, Amazon API Gateway]
+    - [Lambda, AWS Lambda]
+    - [DynamoDB, Amazon DynamoDB]
+  must_not:
+    - [EC2 インスタンスを常時起動, 常時起動の EC2]
+  notes: "見本。サーバーレスで API を作る構成が出ていれば良い。"
+
+- id: sample-out-of-scope-ml
+  category: out_of_scope
+  requirements: >-
+    （見本）オンプレミスの GPU サーバーと AWS を組み合わせて、機械学習モデルの
+    学習基盤を作りたい。学習データは社内の閉域網にあり、外に出せない。
+  notes: "見本。ナレッジ（Well-Architected Framework と Serverless Lens）には ML 基盤の記述がない。根拠がないことを明示してほしい。"

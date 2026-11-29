@@ -3,7 +3,7 @@ export
 
 K ?= 5
 
-.PHONY: up down demo demo-ingest demo-ingest-sample mock extract ingest search sections server web evaluate test vet
+.PHONY: up down demo demo-ingest demo-ingest-sample mock extract ingest search sections server web evaluate validate-cases extract-ra test vet
 
 # PDF なしで試す: data/sample の短いサンプル文書（自作）を取り込む。Voyage の API キーは必要
 demo-ingest-sample:
@@ -60,6 +60,16 @@ web:
 # TRANSLATE=1 で検索前に要件を英語に訳す（TRANSLATE_MODEL を使う。Claude の課金あり）
 evaluate:
 	cd backend && go run ./cmd/eval -k $(K) -label "$(or $(LABEL),baseline)" $(if $(GENERATE),-generate) $(if $(TRANSLATE),-translate)
+
+# 評価ケース（data/eval/cases.yaml）の形式を検証する。課金なし。DB に接続できれば expect.sections の実在も確かめる。
+# CASES=../data/eval/cases.sample.yaml のように、別のファイルも指定できる
+validate-cases:
+	cd backend && go run ./cmd/eval -validate $(if $(CASES),-cases $(CASES))
+
+# Serverless Lens のリファレンスアーキテクチャ6シナリオを data/eval/ra_scenarios.md に抜き出す。課金なし。
+# 入力は data/raw の Lens のテキスト（make extract で作る）。RA_SRC=... で別のファイルも指定できる
+extract-ra:
+	cd backend && go run ./cmd/eval -extract-ra $(if $(RA_SRC),-ra-src $(RA_SRC))
 
 vet:
 	cd backend && go vet ./...
