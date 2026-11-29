@@ -27,6 +27,16 @@ type Ingester struct {
 	Embed embed.Embedder
 	Opt   chunk.Options
 	Log   *slog.Logger
+	// EmbedHeading が true なら、埋め込む文の先頭に見出しを付ける（保存する content は本文のまま）。
+	EmbedHeading bool
+}
+
+// embedText は埋め込む文を返す。
+func (g *Ingester) embedText(c chunk.Chunk) string {
+	if g.EmbedHeading && c.Section != "" {
+		return c.Section + "\n\n" + c.Content
+	}
+	return c.Content
 }
 
 // Summary は1回の取り込みの集計。
@@ -103,7 +113,7 @@ func (g *Ingester) ingestFile(ctx context.Context, path string) (Summary, error)
 	if len(pending) > 0 {
 		texts := make([]string, len(pending))
 		for i, c := range pending {
-			texts[i] = c.Content
+			texts[i] = g.embedText(c)
 		}
 		res, err := g.Embed.Embed(ctx, texts, embed.Document)
 		if err != nil {
