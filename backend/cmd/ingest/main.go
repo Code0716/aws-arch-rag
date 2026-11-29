@@ -28,6 +28,7 @@ func run() error {
 	dir := flag.String("dir", "data/raw", "取り込む文書のディレクトリ（.txt / .md）")
 	maxTokens := flag.Int("max-tokens", def.MaxTokens, "チャンクの最大トークン数（目安）")
 	overlap := flag.Int("overlap", def.OverlapTokens, "分割時の重なりトークン数（目安）")
+	embedHeading := flag.Bool("embed-heading", false, "埋め込む文の先頭に見出しを付ける。既存の DB は重複スキップで再埋め込みされないため、新しい DB に取り込むこと")
 	flag.Parse()
 
 	cfg, err := config.Load()
@@ -56,6 +57,8 @@ func run() error {
 		Embed: embed.NewVoyage(cfg.VoyageAPIKey, cfg.EmbedModel, cfg.EmbedDim),
 		Opt:   chunk.Options{MaxTokens: *maxTokens, OverlapTokens: *overlap},
 		Log:   obs.NewLogger(),
+
+		EmbedHeading: *embedHeading,
 	}
 	_, err = g.Run(ctx, *dir)
 	return err
