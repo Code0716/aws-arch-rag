@@ -128,10 +128,20 @@ DB `rag`（英語のみ、チャンク 512 トークン／重なり 64、見出�
 おすすめは A と B を機械チェックにして、C は Phase 4 で範囲外ケースだけに足す形。B の語句リストは、最初の実行結果を見てから決める。
 プロンプトを直す（根拠不足を明示させる）のは、現状を測ったあとの別の実験とする。「既存の挙動は変えない」ルールのため、評価の中では変えない。
 
+## 10. Phase 1 で分かったこと
+
+- `make extract-ra` で6シナリオを `data/eval/ra_scenarios.md` に抜き出せる（課金なし・LLM 不使用・`.gitignore` 対象）。見出しは原文のとおり `Streaming processing`（引き継ぎ文書の "Stream processing" ではない）。
+- **Event-driven architectures だけ構造が違う。** Characteristics の節も、番号付きの図の説明もない。サービスは Reference architecture 節の本文から拾うが、導入文にだけ出る SQS / SNS は別枠にした。図に何が描かれているかは、PDF で確認するしかない。
+- **図は画像なのでテキストに残っていない。** 「図に出てくるサービス」は図の説明の文から拾った名前で、図そのものではない。
+- **Lens の見出しは2種類ある。** 図のキャプション（`Figure 1: Reference architecture for RESTful microservices` など）と、**番号付きの説明の1行目が見出しになったもの**（例: `9. An AWS Lambda function manages streaming data between DynamoDB and OpenSearch`、2チャンク）。後者は Mobile backend の図の説明 5〜9 を含むチャンクで、`Figure 4` の見出しの下（1チャンク）には入っていない。`expect.sections` を図のキャプションだけにすると、このチャンクが当たりに数えられない。`ra_scenarios.md` の「DB の見出し」には、両方を対応づけて出している。
+- `Reference architecture`（2チャンク）は、見出しだけではどのシナリオか分からない。`expect.sections` には書かない方がよい。
+- `cases.yaml` の読み込みは厳密になった（未知のフィールド、ID の重複、不正な柱名・category はエラー）。既存の15ケースは変更なしで通る。`make evaluate` の数字も変わらない（見出し recall@3/5/10 = 0.189 / 0.228 / 0.294、MRR 0.404）。
+- 書き方の見本は `cases.yaml` ではなく `cases.sample.yaml` に置いた。`cases.yaml` に足すと15ケースのベースラインが変わるため。RA ケースと範囲外ケースを `cases.yaml` に足す時点で、ベースラインは変わる（ケース数が変わるので、検索の数字は別枠で比べる）。
+
 ## 質問（推測で埋めていないもの）
 
-1. **Lens のシナリオと見出しの対応。** Lens のチャンクの Section は、BP ID ではなく図のキャプションや節名になっている。例: `Figure 1: Reference architecture for RESTful microservices`（2チャンク）、`Figure 3: Reference architecture for an Alexa Skill`（4チャンク）、`Reference architecture`（2チャンク、どのシナリオか見出しだけでは分からない）。さらに、シナリオの前提（Characteristics）は別の見出しの下にある可能性がある。
-   → `expect.sections` に何を書くかは、Phase 1 の抽出（`-extract-ra`）で見出しとシナリオの対応を出してから、TS と決める。
+1. ~~Lens のシナリオと見出しの対応~~ → **Phase 1 で対応づけた**（上の10節、`ra_scenarios.md`）。残る点: RA ケースを `cases.yaml` に足すと、既存の検索評価（15ケース）の平均が変わる。RA ケースを検索評価の平均に含めるか、別枠にするか。
+   - おすすめ: `category: ra` と `out_of_scope` は、見出し recall の平均には含めず、別の表にする。15ケースの数字を比べ続けられる。
 2. ~~範囲外ケースの判定~~ → **決定（2026-11-29）**: 案 A（引用の少なさ）と案 B（語句の検出）を機械チェックにし、案 C（judge）は Phase 4 で範囲外ケースだけに足す。B の語句リストは最初の実行結果を見てから決める。
 3. **生成のモデル。** 本番は Opus。評価の生成を Sonnet に下げるか（本番も下げるか）は未決定。Phase 2 の費用の見積もりの後に決める。
 4. **単価。** 費用の計算は、Phase 2 で claude-api スキルの最新の価格表を見て行う。ここには書かない。
