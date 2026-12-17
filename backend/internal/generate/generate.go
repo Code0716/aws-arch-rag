@@ -72,8 +72,18 @@ var ErrParse = errors.New("failed to parse LLM output")
 
 // Generate は hits を根拠として構成案を生成し、存在しない chunk_ids を除外して返す。
 func (g *Generator) Generate(ctx context.Context, requirements string, hits []store.Hit, onText func(string)) (Proposal, Usage, error) {
+	return g.generate(ctx, systemPrompt, buildUserPrompt(requirements, hits), hits, onText)
+}
+
+// GenerateNoRAG は文書を渡さずに構成案を生成する（評価で RAG の有無を比べるため）。
+// スキーマは Generate と同じで、chunk_ids は空配列を指示する。書かれても実在しないので除外される。
+func (g *Generator) GenerateNoRAG(ctx context.Context, requirements string, onText func(string)) (Proposal, Usage, error) {
+	return g.generate(ctx, noRAGSystemPrompt, buildNoRAGUserPrompt(requirements), nil, onText)
+}
+
+func (g *Generator) generate(ctx context.Context, system, user string, hits []store.Hit, onText func(string)) (Proposal, Usage, error) {
 	start := time.Now()
-	res, err := g.LLM.Stream(ctx, systemPrompt, buildUserPrompt(requirements, hits), onText)
+	res, err := g.LLM.Stream(ctx, system, user, onText)
 	usage := Usage{
 		InputTokens:  res.InputTokens,
 		OutputTokens: res.OutputTokens,

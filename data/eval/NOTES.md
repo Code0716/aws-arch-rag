@@ -180,6 +180,26 @@ DB `rag`（英語のみ、チャンク 512 トークン／重なり 64、見出�
 
   通常の15ケースの数字は、ケースを足す前と同じ（別表の集計が効いている）。
 
+## 14. Phase 2 の実装（2026-12-17、`feat/eval-phase2`）
+
+- `-run`: 各ケースを生成して `data/eval/runs/<日時>-<label>/outputs.jsonl` に1件ずつ書き足す（途中で止まってもそれまでの分は残る）。条件は同じ場所の `run.json`。同じ保存先に `outputs.jsonl` があれば上書きせずに止まる。`data/eval/runs/` は gitignore。
+  - 1行の項目: case_id / category / config（rag・norag）/ repeat / 渡したチャンク（id・見出し・柱・スコア・**本文**）/ Proposal / エラー / モデル / 入出力トークン / レイテンシ / 除外した chunk_ids。
+  - 本文も保存するのは、`chunks.id` が取り込みのたびに変わるため。judge や人手の確認を、DB の状態に依らずに outputs.jsonl だけで行える。
+  - 生成の失敗は記録して続ける。検索の失敗は止める。
+- `-norag`: rag に加えて、文書を渡さない生成も行う。違いは次だけで、ほかは rag と同じ（モデル・スキーマ・パース・`FilterCitations`）。
+  - system プロンプトの「根拠の扱い」を「参照用の文書は渡されない。根拠は自分の知識で書く。chunk_ids は常に空配列」に置き換えた（`generate.noRAGSystemPrompt`）。
+  - user プロンプトは `<requirements>` だけ（`<documents>` なし）。
+  - スキーマは rag と同じ（chunk_ids の説明文に `<documents>` が出てくるが、構造をそろえることを優先した）。書かれた chunk_ids は実在しないので全部除外される。
+  - 既定の経路（`Generate` と `systemPrompt`）は変えていない（テストで確認）。
+- 生成に渡すチャンク数は `-gen-k`（既定 8 = サーバーの `defaultK`）。recall の `-k` とは別。
+- `-repeat N`（既定 1）、`-limit N`、`-only id1,id2`。**プランの `-cases id1,id2` は、`-cases` が既に YAML のパスに使われているので `-only` にした。** `-limit` と `-only` は通常の `make evaluate` にも効く（指定しなければ従来どおり全件）。
+- `-from-run <dir>`: 保存済みを読み、生成をせずに集計する（課金なし）。今は件数・トークン・費用だけ。機械チェックは Phase 3 で足す。
+- 最後に設定ごとの件数・失敗・トークン・平均レイテンシ・費用と、1回あたりの平均から全件（絞り込み前のケース数 × repeat）の概算を出す。
+- 単価（claude-api スキル、2026-11-03 時点、1M トークンあたり）: Opus 5.5 入力 $4 / 出力 $20、Sonnet 5.5 $2 / $10、Haiku 5.5 $0.10 / $0.50。`evaluate.Prices` に置いた。キャッシュやバッチは使っていないので割引は入れていない。
+- 生成は `thinking` を指定していない。Opus 5.5 では省略すると adaptive thinking（effort の既定は medium）になり、思考のトークンも出力として課金される。本番と同じ条件なので、評価でも変えない。
+- **judge の temperature 0 はできない。** Opus 5.5 と Sonnet 5.5 は temperature を指定すると 400 になる（スキルの表）。プラン 4 の「temperature 0」は外し、judge のばらつきは同じ入力を2回判定するなどで見る（Phase 4 で決める）。
+- `-repeat` は rag と norag の両方に効く。ノイズの基準線（4-3）に要るのは rag の2回目だけなので、費用を抑えるなら rag だけの実行（`-norag` なし）を repeat 2 で別に回す。
+
 ## 質問（推測で埋めていないもの）
 
 1. ~~Lens のシナリオと見出しの対応~~ → **Phase 1 で対応づけた**（上の10節、`ra_scenarios.md`）。

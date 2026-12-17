@@ -110,3 +110,35 @@ func TestPromptIncludesChunkIDsAndRequirements(t *testing.T) {
 		t.Error("section quotes were not escaped")
 	}
 }
+
+func TestGenerateNoRAGSendsNoDocumentsAndDropsAllCitations(t *testing.T) {
+	llm := &fakeLLM{res: LLMResult{Text: validJSON, InputTokens: 10, OutputTokens: 5, Model: "m", StopReason: "end_turn"}}
+
+	p, usage, err := newGen(llm).GenerateNoRAG(context.Background(), "要件テキスト", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(llm.user, "<documents>") || !strings.Contains(llm.user, "要件テキスト") {
+		t.Errorf("user prompt = %q", llm.user)
+	}
+	if strings.Contains(llm.system, "<documents>") || !strings.Contains(llm.system, "空配列") {
+		t.Errorf("system prompt = %q", llm.system)
+	}
+	// 文書を渡していないので、書かれた chunk_ids はすべて実在しない扱いで除外される
+	if got := p.Rationale[0].ChunkIDs; len(got) != 0 {
+		t.Errorf("chunk_ids = %v, want []", got)
+	}
+	if len(usage.DroppedIDs) != 3 {
+		t.Errorf("dropped = %v, want 3 件", usage.DroppedIDs)
+	}
+}
+
+func TestGenerateKeepsRAGPromptUnchanged(t *testing.T) {
+	llm := &fakeLLM{res: LLMResult{Text: validJSON, StopReason: "end_turn"}}
+	if _, _, err := newGen(llm).Generate(context.Background(), "req", []store.Hit{{ID: 1, Content: "x"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if llm.system != systemPrompt || !strings.Contains(llm.user, "<documents>") {
+		t.Errorf("RAG の経路のプロンプトが変わった: system=%q", llm.system)
+	}
+}

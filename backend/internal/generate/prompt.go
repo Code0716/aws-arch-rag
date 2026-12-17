@@ -15,6 +15,18 @@ const systemPrompt = `あなたは AWS の Well-Architected Framework に詳し�
 - 柱ごとの根拠(rationale)は、<documents> のチャンクに基づいて書き、使ったチャンクの chunk_id を chunk_ids に入れてください。
 - <documents> に存在しない chunk_id は絶対に書かないでください。根拠となるチャンクが無い主張は chunk_ids を空配列にしてください。`
 
+// noRAGSystemPrompt は評価用（RAG なし）。根拠の扱い以外は systemPrompt と同じにしてある。
+const noRAGSystemPrompt = `あなたは AWS の Well-Architected Framework に詳しいソリューションアーキテクトです。
+ユーザーのシステム要件に対して、AWS の構成案を日本語で提案します。
+
+# 根拠の扱い
+- 参照用の文書は渡されません。柱ごとの根拠(rationale)は、あなた自身の知識に基づいて書いてください。
+- chunk_ids は常に空配列にしてください。`
+
+func buildNoRAGUserPrompt(requirements string) string {
+	return "<requirements>\n" + requirements + "\n</requirements>\n"
+}
+
 func buildUserPrompt(requirements string, hits []store.Hit) string {
 	var b strings.Builder
 	b.WriteString("<documents>\n")
