@@ -89,6 +89,12 @@ func TestFilterCases(t *testing.T) {
 	if _, err := FilterCases(cs, []string{"zzz"}, 0); err == nil {
 		t.Error("存在しない ID でエラーにならない")
 	}
+	if _, err := FilterCases(cs, []string{"a", "a"}, 0); err == nil {
+		t.Error("重複した ID でエラーにならない")
+	}
+	if _, err := FilterCases(cs, nil, -1); err == nil {
+		t.Error("負の limit でエラーにならない")
+	}
 	if got, _ := FilterCases(cs, nil, 0); len(got) != 3 {
 		t.Errorf("絞り込みなしで %d 件", len(got))
 	}

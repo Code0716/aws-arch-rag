@@ -198,6 +198,12 @@ DB `rag`（英語のみ、チャンク 512 トークン／重なり 64、見出�
 - 単価（claude-api スキル、2026-11-03 時点、1M トークンあたり）: Opus 5.5 入力 $4 / 出力 $20、Sonnet 5.5 $2 / $10、Haiku 5.5 $0.10 / $0.50。`evaluate.Prices` に置いた。キャッシュやバッチは使っていないので割引は入れていない。
 - 生成は `thinking` を指定していない。Opus 5.5 では省略すると adaptive thinking（effort の既定は medium）になり、思考のトークンも出力として課金される。本番と同じ条件なので、評価でも変えない。
 - **judge の temperature 0 はできない。** Opus 5.5 と Sonnet 5.5 は temperature を指定すると 400 になる（スキルの表）。プラン 4 の「temperature 0」は外し、judge のばらつきは同じ入力を2回判定するなどで見る（Phase 4 で決める）。
+- サブエージェントのレビュー（課金前）を受けて直したこと:
+  - 記録に `requirements`（cases.yaml は今後も編集されるため）・`query`（`-translate` の訳文）・`stop_reason`・失敗時の `raw_text`・チャンクの `source` を足した。
+  - `run.json` に `cases_path`・`git_sha`（未コミットの変更があれば `-dirty`）・`translate`・`embed_model`・`embed_dim` を足した。`outputs.jsonl` を作れてから `run.json` を書く（既存の実行の条件を上書きしない）。
+  - 検索の失敗や Ctrl-C で止まっても、それまでの分の集計（費用）を出す。
+  - `-gen-k 0`、負の `-limit`、`-only` の ID の重複、`-run` なしの `-norag` / `-repeat` / `-gen-k` / `-out`、`-from-run` と他の指定の併用、`-run` と `-generate` の併用はエラーにする。
+  - `-translate` の翻訳のトークンは記録していないので、費用の集計に入らない。
 - `-repeat` は rag と norag の両方に効く。ノイズの基準線（4-3）に要るのは rag の2回目だけなので、費用を抑えるなら rag だけの実行（`-norag` なし）を repeat 2 で別に回す。
 
 ## 質問（推測で埋めていないもの）

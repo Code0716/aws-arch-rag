@@ -48,7 +48,7 @@ func TestGenerateDropsUnknownChunkIDs(t *testing.T) {
 	if len(usage.DroppedIDs) != 1 || usage.DroppedIDs[0] != 999 {
 		t.Errorf("dropped = %v, want [999]", usage.DroppedIDs)
 	}
-	if usage.InputTokens != 100 || usage.OutputTokens != 50 || usage.Model != "m" {
+	if usage.InputTokens != 100 || usage.OutputTokens != 50 || usage.Model != "m" || usage.StopReason != "end_turn" || usage.RawText != validJSON {
 		t.Errorf("usage = %+v", usage)
 	}
 }

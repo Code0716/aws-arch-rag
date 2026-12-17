@@ -22,6 +22,7 @@ const (
 // あとから judge や人手の確認に使えるよう、見出しと本文も保存する。
 type RetrievedChunk struct {
 	ID      int64   `json:"id"`
+	Source  string  `json:"source"`
 	Pillar  string  `json:"pillar"`
 	Section string  `json:"section"`
 	Score   float64 `json:"score"`
@@ -34,9 +35,13 @@ type OutputRecord struct {
 	Category     string             `json:"category,omitempty"`
 	Config       string             `json:"config"`
 	Repeat       int                `json:"repeat"`
+	Requirements string             `json:"requirements"`
+	Query        string             `json:"query,omitempty"` // 検索に使った文（-translate のときの訳文）。要件と同じなら空
 	Retrieved    []RetrievedChunk   `json:"retrieved,omitempty"`
 	Proposal     *generate.Proposal `json:"proposal,omitempty"`
 	Error        string             `json:"error,omitempty"`
+	StopReason   string             `json:"stop_reason,omitempty"`
+	RawText      string             `json:"raw_text,omitempty"` // 失敗したときだけ。課金済みの応答を確かめられるように
 	Model        string             `json:"model"`
 	InputTokens  int                `json:"input_tokens"`
 	OutputTokens int                `json:"output_tokens"`
@@ -48,7 +53,7 @@ type OutputRecord struct {
 func ToRetrieved(hits []store.Hit) []RetrievedChunk {
 	out := make([]RetrievedChunk, len(hits))
 	for i, h := range hits {
-		out[i] = RetrievedChunk{ID: h.ID, Pillar: h.Pillar, Section: h.Section, Score: h.Score, Content: h.Content}
+		out[i] = RetrievedChunk{ID: h.ID, Source: h.Source, Pillar: h.Pillar, Section: h.Section, Score: h.Score, Content: h.Content}
 	}
 	return out
 }
@@ -87,8 +92,19 @@ func ReadOutputs(path string) ([]OutputRecord, error) {
 	return out, sc.Err()
 }
 
-// FilterCases は -cases（ID の一覧）と -limit でケースを絞る。どちらも空・0 なら全件。
+// FilterCases は -only（ID の一覧）と -limit でケースを絞る。どちらも空・0 なら全件。
+// 重複した ID と負の limit はエラーにする（同じケースを二重に生成して課金しないため）。
 func FilterCases(cases []Case, ids []string, limit int) ([]Case, error) {
+	if limit < 0 {
+		return nil, fmt.Errorf("-limit は 0 以上で指定してください: %d", limit)
+	}
+	seen := map[string]bool{}
+	for _, id := range ids {
+		if seen[id] {
+			return nil, fmt.Errorf("-only: ケース %q が重複しています", id)
+		}
+		seen[id] = true
+	}
 	out := cases
 	if len(ids) > 0 {
 		byID := make(map[string]Case, len(cases))

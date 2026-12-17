@@ -57,6 +57,9 @@ type Usage struct {
 	Model        string
 	LLMDuration  time.Duration
 	DroppedIDs   []int64
+	// StopReason と RawText は、失敗したときに原因を確かめるための記録（評価で保存する）。
+	StopReason string
+	RawText    string
 }
 
 type Generator struct {
@@ -89,6 +92,8 @@ func (g *Generator) generate(ctx context.Context, system, user string, hits []st
 		OutputTokens: res.OutputTokens,
 		Model:        res.Model,
 		LLMDuration:  time.Since(start),
+		StopReason:   res.StopReason,
+		RawText:      res.Text,
 	}
 	if err != nil {
 		return Proposal{}, usage, err

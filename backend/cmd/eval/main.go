@@ -2,11 +2,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
@@ -57,11 +59,11 @@ func run() error {
 	if *extractRA {
 		return runExtractRA(*raSrc, *raOut)
 	}
+	if err := checkRunFlags(*doRun, *fromRun != "", *repeat, *genK); err != nil {
+		return err
+	}
 	if *fromRun != "" {
 		return runFromRun(*fromRun)
-	}
-	if *repeat < 1 {
-		return errors.New("-repeat は 1 以上で指定してください")
 	}
 
 	ks, err := parseKs(*kFlag)
@@ -129,9 +131,11 @@ func run() error {
 		if dir == "" {
 			dir = filepath.Join("../data/eval/runs", time.Now().Format("20060102-150405")+"-"+*label)
 		}
-		return runGenerate(ctx, retriever, gen, cases, runOpts{
+		return runGenerate(ctx, os.Stdout, retriever, gen, cases, runOpts{
 			Label: *label, Model: cfg.ClaudeModel, OutDir: dir, NoRAG: *noRAG,
 			Repeat: *repeat, GenK: *genK, AllCases: allCases,
+			CasesPath: *casesPath, GitSHA: gitSHA(), Translate: *doTranslate, TranslateModel: translateModel(*doTranslate, cfg),
+			EmbedModel: cfg.EmbedModel, EmbedDim: cfg.EmbedDim,
 		})
 	}
 
@@ -165,6 +169,59 @@ func run() error {
 
 	evaluate.WriteMarkdown(os.Stdout, *label, ks, results)
 	return nil
+}
+
+// checkRunFlags は、-run 用のフラグが -run なしで黙って無視されることと、
+// -from-run が他の指定を黙って無視することを防ぐ。
+func checkRunFlags(doRun, fromRun bool, repeat, genK int) error {
+	set := map[string]bool{}
+	flag.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	if fromRun {
+		for _, name := range []string{"run", "generate", "translate", "norag", "repeat", "gen-k", "out", "limit", "only"} {
+			if set[name] {
+				return fmt.Errorf("-from-run は -%s と一緒に指定できません（保存済みの集計だけを行う）", name)
+			}
+		}
+		return nil
+	}
+	if !doRun {
+		for _, name := range []string{"norag", "repeat", "gen-k", "out"} {
+			if set[name] {
+				return fmt.Errorf("-%s は -run と一緒に指定してください", name)
+			}
+		}
+		return nil
+	}
+	if set["generate"] {
+		return errors.New("-run と -generate は一緒に指定できません")
+	}
+	if repeat < 1 {
+		return errors.New("-repeat は 1 以上で指定してください")
+	}
+	if genK < 1 {
+		return errors.New("-gen-k は 1 以上で指定してください（0 だと文書なしのまま rag として課金される）")
+	}
+	return nil
+}
+
+// gitSHA は実行時のコミット。取れなければ空。未コミットの変更があれば末尾に -dirty を付ける。
+func gitSHA() string {
+	out, err := exec.Command("git", "rev-parse", "HEAD").Output()
+	if err != nil {
+		return ""
+	}
+	sha := strings.TrimSpace(string(out))
+	if st, err := exec.Command("git", "status", "--porcelain").Output(); err == nil && len(bytes.TrimSpace(st)) > 0 {
+		sha += "-dirty"
+	}
+	return sha
+}
+
+func translateModel(on bool, cfg config.Config) string {
+	if !on {
+		return ""
+	}
+	return cfg.TranslateModel
 }
 
 // parseKs は "3,5,10" を昇順・重複なしの []int にする。

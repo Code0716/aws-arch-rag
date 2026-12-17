@@ -1,11 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Code0716/aws-arch-rag/backend/internal/evaluate"
@@ -14,11 +18,17 @@ import (
 	"github.com/Code0716/aws-arch-rag/backend/internal/store"
 )
 
-type fakeSearch struct{ calls int }
+type fakeSearch struct {
+	calls  int
+	failAt int // この回の検索で失敗する（0 なら失敗しない）
+}
 
 func (f *fakeSearch) Search(_ context.Context, q string, k int) (retrieve.Result, error) {
 	f.calls++
-	return retrieve.Result{Query: q, Hits: []store.Hit{{ID: 1, Section: "REL05-BP03 x", Pillar: "reliability", Content: "本文", Score: 0.5}}}, nil
+	if f.calls == f.failAt {
+		return retrieve.Result{}, errors.New("db down")
+	}
+	return retrieve.Result{Query: "translated: " + q, Hits: []store.Hit{{ID: 1, Source: "wellarchitected-framework.txt", Section: "REL05-BP03 x", Pillar: "reliability", Content: "本文", Score: 0.5}}}, nil
 }
 
 type fakeLLM struct{ n int }
@@ -34,18 +44,20 @@ func (f *fakeLLM) Stream(_ context.Context, system, user string, _ func(string))
 	}, nil
 }
 
+func newTestGen() *generate.Generator {
+	return &generate.Generator{LLM: &fakeLLM{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+}
+
+var testCases = []evaluate.Case{{ID: "a", Requirements: "r1"}, {ID: "b", Requirements: "r2", Category: evaluate.CategoryRA}}
+
 func TestRunGenerateWritesOutputsForEachConfigAndRepeat(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "run")
 	s := &fakeSearch{}
-	gen := &generate.Generator{LLM: &fakeLLM{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	cases := []evaluate.Case{{ID: "a", Requirements: "r1"}, {ID: "b", Requirements: "r2", Category: evaluate.CategoryRA}}
-
-	stdout := os.Stdout
-	os.Stdout, _ = os.Open(os.DevNull)
-	err := runGenerate(context.Background(), s, gen, cases, runOpts{
+	var out bytes.Buffer
+	err := runGenerate(context.Background(), &out, s, newTestGen(), testCases, runOpts{
 		Label: "t", Model: "claude-opus-5-5", OutDir: dir, NoRAG: true, Repeat: 2, GenK: 8, AllCases: 33,
+		GitSHA: "abc123", EmbedModel: "voyage-4", EmbedDim: 1024, CasesPath: "cases.yaml",
 	})
-	os.Stdout = stdout
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,18 +76,51 @@ func TestRunGenerateWritesOutputsForEachConfigAndRepeat(t *testing.T) {
 	if first.Config != evaluate.ConfigRAG || len(first.Retrieved) != 1 || first.Proposal == nil || first.Proposal.Rationale[0].ChunkIDs[0] != 1 {
 		t.Errorf("rag の記録 = %+v", first)
 	}
-	if second.Config != evaluate.ConfigNoRAG || second.Retrieved != nil || second.Error == "" || second.Proposal != nil {
+	if first.Requirements != "r1" || first.Query != "translated: r1" || first.Retrieved[0].Source == "" || first.StopReason != "end_turn" || first.RawText != "" {
+		t.Errorf("rag の記録の付帯情報 = %+v", first)
+	}
+	if second.Config != evaluate.ConfigNoRAG || second.Retrieved != nil || second.Error == "" || second.Proposal != nil || second.RawText != "not json" {
 		t.Errorf("norag の記録（失敗）= %+v", second)
 	}
 	if recs[4].Repeat != 2 || recs[3].Category != evaluate.CategoryRA {
 		t.Errorf("repeat / category = %+v / %+v", recs[4], recs[3])
 	}
-	if _, err := os.Stat(filepath.Join(dir, "run.json")); err != nil {
-		t.Error(err)
+	var meta runMeta
+	b, err := os.ReadFile(filepath.Join(dir, "run.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &meta); err != nil || meta.GitSHA != "abc123" || meta.EmbedModel != "voyage-4" || len(meta.CaseIDs) != 2 || len(meta.Configs) != 2 {
+		t.Errorf("run.json = %+v (%v)", meta, err)
+	}
+	if !strings.Contains(out.String(), "| rag | 4 | 0 |") || !strings.Contains(out.String(), "| norag | 4 | 1 |") {
+		t.Errorf("集計:\n%s", out.String())
 	}
 
-	// 同じ保存先に2回目を書くと、上書きせずに止まる
-	if err := runGenerate(context.Background(), s, gen, cases, runOpts{OutDir: dir, Repeat: 1, GenK: 8}); err == nil {
+	// 同じ保存先に2回目を書くと、outputs.jsonl も run.json も上書きせずに止まる
+	if err := runGenerate(context.Background(), io.Discard, s, newTestGen(), testCases, runOpts{Label: "second", OutDir: dir, Repeat: 1, GenK: 8}); err == nil {
 		t.Error("既存の outputs.jsonl を上書きした")
+	}
+	b2, _ := os.ReadFile(filepath.Join(dir, "run.json"))
+	if !bytes.Equal(b, b2) {
+		t.Error("run.json が上書きされた")
+	}
+}
+
+func TestRunGenerateStopsOnSearchErrorButKeepsRecordsAndSummary(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "run")
+	var out bytes.Buffer
+	err := runGenerate(context.Background(), &out, &fakeSearch{failAt: 2}, newTestGen(), testCases, runOpts{
+		Label: "t", OutDir: dir, Repeat: 1, GenK: 8, AllCases: 2,
+	})
+	if err == nil {
+		t.Fatal("検索の失敗で止まらない")
+	}
+	recs, rerr := evaluate.ReadOutputs(filepath.Join(dir, "outputs.jsonl"))
+	if rerr != nil || len(recs) != 1 || recs[0].CaseID != "a" {
+		t.Errorf("止まる前の記録 = %+v (%v)", recs, rerr)
+	}
+	if !strings.Contains(out.String(), "途中で止まりました") || !strings.Contains(out.String(), "| rag | 1 |") {
+		t.Errorf("止まったときの集計:\n%s", out.String())
 	}
 }

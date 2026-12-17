@@ -11,6 +11,8 @@ type Price struct{ Input, Output float64 }
 
 // Prices は Anthropic API の標準単価（claude-api スキルの表、2026-11-03 時点）。
 // キャッシュやバッチの割引は使っていないので入れていない。単価が変わったらここを直す。
+// Haiku 5.5 はプロンプトが 100K トークン以下の単価（超えると $0.50 / $2.50）。今の RAG のプロンプトは届かない。
+// -translate の翻訳のトークンは記録していないので、集計に入らない。
 var Prices = map[string]Price{
 	"claude-opus-5-5":   {Input: 4, Output: 20},
 	"claude-sonnet-5-5": {Input: 2, Output: 10},
