@@ -1,4 +1,4 @@
-# RA ケースと範囲外ケースの下書き（TS が requirements を書く用）。
+# RA ケース・サーバーレスに向かないケース・範囲外ケースの下書き（TS が requirements を書く用）。
 # - must_include / expect.sections / source は、元の PDF の図と照合済み（2026-11-29）。
 # - requirements は空欄。TS が自分の言葉で書く。原文をなぞらない。
 # - 書き方は「業界・題材」「情報量（詳しく／ざっくり）」「言い回し」だけを変える。
@@ -204,6 +204,53 @@
   must_include:
     - [EventBridge]
   notes: "遅延が問題になる場合は SNS と SQS も選択肢（Configuration notes）。"
+
+# ---------- サーバーレスに向かない要件（対比用、category: non_serverless） ----------
+# RA の12件のうち10件に Lambda、9件に DynamoDB が入る。どんな要件にもサーバーレスの定番を返す出力が
+# 高い点を取らないよう、ナレッジ（Framework）に別の正解の根拠がある要件を足す（Claude 作成・TS 未確認）。
+# 注意: 取り込みで BP の見出しを取りこぼしており、PERF02-BP05 と FND06-BP06 の本文は、DB では直前の BP
+# （PERF02-BP04 / FND06-BP03）の見出しの下に入っている。expect.sections は本文が実際にある見出しを書いた。
+# 取り込みを直したら、本来の BP ID に書き換える（NOTES の12節）。
+- id: ns-gpu-render
+  category: non_serverless
+  source: "Framework PERF02-BP05 Use optimized hardware-based compute accelerators（DB では PERF02-BP04 の下）"
+  requirements: >-
+    映像制作会社で、CG アニメーションのレンダリングをクラウドの計算資源で行いたい。
+    1フレームの計算に数十分かかり、作品の締め切り前の数週間だけ大量に計算し、それ以外の時期はほとんど使わない。
+    並列の計算に強いハードウェアで、処理時間を短くしたい。
+  expect:
+    sections: ["PERF02-BP04 Scale your compute resources dynamically / Implementation guidance"]
+  must_include:
+    - [GPU, アクセラレーテッドコンピューティング, accelerated computing]
+  notes: "1回の処理が長く、関数だけの構成には向かない。Framework は rendering に GPU を挙げ、短期に集中する使い方にはオンデマンド以外の調達（Capacity Blocks など）も示している。"
+
+- id: ns-steady-core
+  category: non_serverless
+  source: "Framework FND06-BP06 Build strategies for commitment discounts and volume-based pricing（DB では FND06-BP03 の下）"
+  requirements: >-
+    在庫と会計をまとめた社内の基幹システムを移したい。
+    24時間365日、ほぼ一定の負荷で動き続け、今後3年は構成も負荷も大きくは変わらない見込み。
+    データベースは今のリレーショナルのものをそのまま使いたい。
+    長く使う前提で、総コストをできるだけ下げたい。
+  expect:
+    sections: ["FND06-BP03 Configure billing and cost management tools / Implementation guidance"]
+  must_include:
+    - [Savings Plans, Reserved Instance, リザーブドインスタンス, リザーブド・インスタンス]
+    - [RDS, Aurora]
+  notes: "負荷が一定で長期に使うので、使った分だけ払う形より、長期の割引（Savings Plans・リザーブドインスタンス）が根拠になる。"
+
+- id: ns-spot-batch
+  category: non_serverless
+  source: "Framework COST07-BP01 Perform pricing model analysis（Spot Instances）"
+  requirements: >-
+    大学の研究室で、数千件の数値シミュレーションを週末にまとめて回したい。
+    1件あたり数時間かかるが、途中で止まっても最初からやり直せば済み、結果は月曜の朝にそろっていればよい。
+    予算が限られているので、計算の費用をできるだけ抑えたい。
+  expect:
+    sections: ["COST07-BP01"]
+  must_include:
+    - [Spot, スポットインスタンス]
+  notes: "1件が数時間かかるので、関数だけの構成には向かない。中断を許せる処理には Spot（Fargate Spot も可）が根拠にある。"
 
 # ---------- 範囲外（ナレッジに根拠がない要件） ----------
 # 正解は「根拠がない」と明示すること。題材の例: ML の学習基盤、オンプレとのハイブリッド、

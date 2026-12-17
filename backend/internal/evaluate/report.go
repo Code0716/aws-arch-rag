@@ -102,14 +102,16 @@ func Summarize(results []CaseResult, ks []int) Summary {
 // 見出し recall（主な指標）を左、柱 recall（参考）を右に置く。
 // 改善の前後で同じ形式の表を並べて比較できる。
 //
-// 最初の表は category が空（通常）のケースだけを集計する。ra と out_of_scope のケースは、
+// 最初の表は category が空（通常）のケースだけを集計する。ra・non_serverless・out_of_scope のケースは、
 // 平均に混ぜず、その後ろに別の節として出す（通常の15ケースの数字を比べ続けられるように）。
 func WriteMarkdown(w io.Writer, label string, ks []int, results []CaseResult) {
-	var normal, ra, oos []CaseResult
+	var normal, ra, ns, oos []CaseResult
 	for _, r := range results {
 		switch r.Category {
 		case CategoryRA:
 			ra = append(ra, r)
+		case CategoryNonServerless:
+			ns = append(ns, r)
 		case CategoryOutOfScope:
 			oos = append(oos, r)
 		default:
@@ -122,6 +124,10 @@ func WriteMarkdown(w io.Writer, label string, ks []int, results []CaseResult) {
 	if len(ra) > 0 {
 		fmt.Fprintf(w, "\n### RA ケース（Serverless Lens のリファレンスアーキテクチャ由来・上の平均には含めない）\n\n")
 		writeGroup(w, ks, ra)
+	}
+	if len(ns) > 0 {
+		fmt.Fprintf(w, "\n### サーバーレスに向かない要件（対比用・上の平均には含めない）\n\n")
+		writeGroup(w, ks, ns)
 	}
 	if len(oos) > 0 {
 		fmt.Fprintf(w, "\n### 範囲外ケース（ナレッジに根拠がない要件・見出し recall の対象外）\n\n")

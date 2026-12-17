@@ -20,6 +20,9 @@ const (
 	CategoryDefault    = ""
 	CategoryRA         = "ra"           // Serverless Lens のリファレンスアーキテクチャから作った、生成評価用のケース
 	CategoryOutOfScope = "out_of_scope" // ナレッジにない要件。根拠不足を明示できるかを見る（recall の対象外）
+	// CategoryNonServerless は、サーバーレスの定番構成（Lambda など）が正解にならない要件。
+	// ra ケースの多くがサーバーレスなので、「いつも同じ構成を返す」出力が高い点を取らないようにする対比用。
+	CategoryNonServerless = "non_serverless"
 )
 
 // Case は評価ケース1件。Expect に書いた「柱」と「見出しの部分文字列」が、
@@ -101,15 +104,15 @@ func validateCase(c Case) (warnings []string, err error) {
 		if len(c.Expect.Sections) == 0 {
 			warn("sections が空です（見出し recall の対象外になります）")
 		}
-	case CategoryRA:
+	case CategoryRA, CategoryNonServerless:
 		if strings.TrimSpace(c.Source) == "" {
-			return nil, fmt.Errorf("case %q: category が ra のケースには source（出典のシナリオ）が必要です", c.ID)
+			return nil, fmt.Errorf("case %q: category が %s のケースには source（出典）が必要です", c.ID, c.Category)
 		}
 		if len(c.Expect.Sections) == 0 {
-			warn("ra ケースなのに sections が空です")
+			warn("%s ケースなのに sections が空です", c.Category)
 		}
 		if len(c.MustInclude) == 0 {
-			warn("ra ケースなのに must_include が空です")
+			warn("%s ケースなのに must_include が空です", c.Category)
 		}
 	case CategoryOutOfScope:
 		// expect は空でよい（ナレッジに正解がないのが前提）
@@ -120,7 +123,7 @@ func validateCase(c Case) (warnings []string, err error) {
 			warn("out_of_scope なのに must_include があります（対象外です）")
 		}
 	default:
-		return nil, fmt.Errorf("case %q: category が不正です: %q（ra / out_of_scope のどちらか、または省略）", c.ID, c.Category)
+		return nil, fmt.Errorf("case %q: category が不正です: %q（ra / non_serverless / out_of_scope のどれか、または省略）", c.ID, c.Category)
 	}
 	return warnings, nil
 }

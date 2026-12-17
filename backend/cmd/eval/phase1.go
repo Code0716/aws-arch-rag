@@ -54,9 +54,9 @@ func runValidate(casesPath string) error {
 	for _, w := range warnings {
 		fmt.Fprintln(os.Stderr, "warning:", w)
 	}
-	fmt.Printf("OK: %s: %d ケース（通常 %d / ra %d / out_of_scope %d）、警告 %d 件\n",
+	fmt.Printf("OK: %s: %d ケース（通常 %d / ra %d / non_serverless %d / out_of_scope %d）、警告 %d 件\n",
 		casesPath, len(cases), counts[evaluate.CategoryDefault], counts[evaluate.CategoryRA],
-		counts[evaluate.CategoryOutOfScope], len(warnings))
+		counts[evaluate.CategoryNonServerless], counts[evaluate.CategoryOutOfScope], len(warnings))
 	return nil
 }
 

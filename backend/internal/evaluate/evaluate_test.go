@@ -184,9 +184,10 @@ func TestWriteMarkdownSeparatesCategories(t *testing.T) {
 	normal := CaseResult{ID: "n1", Ks: ks, HasSections: true, ReciprocalRank: 1, Section: one, Pillar: one}
 	ra := CaseResult{ID: "ra-1", Category: CategoryRA, Ks: ks, HasSections: true, ReciprocalRank: 0, Section: zero}
 	oos := CaseResult{ID: "oos-1", Category: CategoryOutOfScope, Ks: ks, Section: []Recall{{}}, Pillar: []Recall{{}}}
+	ns := CaseResult{ID: "ns-1", Category: CategoryNonServerless, Ks: ks, HasSections: true, Section: zero, Pillar: zero}
 
 	var all, onlyNormal bytes.Buffer
-	WriteMarkdown(&all, "x", ks, []CaseResult{normal, ra, oos})
+	WriteMarkdown(&all, "x", ks, []CaseResult{normal, ra, ns, oos})
 	WriteMarkdown(&onlyNormal, "x", ks, []CaseResult{normal})
 	out := all.String()
 
@@ -198,7 +199,7 @@ func TestWriteMarkdownSeparatesCategories(t *testing.T) {
 		t.Errorf("平均が 1.000 のはず:\n%s", out)
 	}
 	// 別の節に出る
-	for _, want := range []string{"### RA ケース", "### 範囲外ケース", "| ra-1 |", "| oos-1 |"} {
+	for _, want := range []string{"### RA ケース", "### サーバーレスに向かない要件", "### 範囲外ケース", "| ra-1 |", "| ns-1 |", "| oos-1 |"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q:\n%s", want, out)
 		}
@@ -206,6 +207,9 @@ func TestWriteMarkdownSeparatesCategories(t *testing.T) {
 	// ra と範囲外の行は、それぞれの節（見出しより後ろ）にだけある
 	if i := strings.Index(out, "| ra-1 |"); i < strings.Index(out, "### RA ケース") {
 		t.Errorf("ra-1 が RA の節より前にある:\n%s", out)
+	}
+	if i := strings.Index(out, "| ns-1 |"); i < strings.Index(out, "### サーバーレスに向かない要件") {
+		t.Errorf("ns-1 が対比用の節より前にある:\n%s", out)
 	}
 	if i := strings.Index(out, "| oos-1 |"); i < strings.Index(out, "### 範囲外ケース") {
 		t.Errorf("oos-1 が範囲外の節より前にある:\n%s", out)

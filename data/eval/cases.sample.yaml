@@ -3,8 +3,9 @@
 #
 # フィールド（id / requirements 以外はすべて省略できる）
 #   category     : 省略 = 検索評価用（既存の15ケース） / ra = Serverless Lens のリファレンスアーキテクチャから作ったケース
+#                  / non_serverless = サーバーレスの定番構成が正解にならない要件（対比用。ナレッジに別の正解の根拠がある）
 #                  / out_of_scope = ナレッジにない要件（根拠不足を明示できるかを見る。expect は空でよい）
-#   source       : ra ケースの出典（どのシナリオから作ったか）。ra のときは必須
+#   source       : ra / non_serverless ケースの出典（どのシナリオ・BP から作ったか）。この2つでは必須
 #   expect       : 検索評価用。sections は見出しの部分一致（大文字小文字は無視）。make extract-ra で出る
 #                  data/eval/ra_scenarios.md の「DB の見出し」をそのまま書ける
 #   must_include : 出力（summary / components / rationale / concerns）に含まれてほしい語句。

@@ -112,6 +112,15 @@ func TestLoadCasesCategories(t *testing.T) {
 			t.Fatalf("w=%v err=%v", w, err)
 		}
 	})
+	t.Run("non_serverless ケースは ra と同じく source が必要", func(t *testing.T) {
+		_, _, err := load(t, "- id: a\n  requirements: x\n  category: non_serverless\n  expect: {sections: [s]}\n")
+		if err == nil || !strings.Contains(err.Error(), "source") {
+			t.Fatalf("err=%v", err)
+		}
+		if _, _, err := load(t, "- id: a\n  requirements: x\n  category: non_serverless\n  source: s\n  expect: {sections: [s]}\n  must_include: [Spot]\n"); err != nil {
+			t.Fatalf("正しい non_serverless ケースが通らない: %v", err)
+		}
+	})
 	t.Run("未知のフィールドはエラー", func(t *testing.T) {
 		if _, _, err := load(t, "- id: a\n  requirements: x\n  expect: {sections: [s]}\n  must_inlcude: [x]\n"); err == nil {
 			t.Fatal("タイプミスのフィールドはエラーになるはず")
