@@ -35,7 +35,18 @@ func run() error {
 	label := flag.String("label", "baseline", "この実行のラベル（例: chunk512-overlap64）。改善前後の比較用")
 	doGenerate := flag.Bool("generate", false, "生成も実行して出力品質を評価する（Claude の課金が発生する）")
 	doTranslate := flag.Bool("translate", false, "検索前に要件を英語に訳す（TRANSLATE_MODEL を使う。Claude の課金が発生する）")
+	validate := flag.Bool("validate", false, "cases.yaml の形式を検証して終わる（課金なし。DB に接続できれば見出しの実在も確かめる）")
+	extractRA := flag.Bool("extract-ra", false, "Serverless Lens のリファレンスアーキテクチャ6シナリオを抜き出して Markdown に書いて終わる（課金なし）")
+	raSrc := flag.String("ra-src", "../data/raw/wellarchitected-serverless-applications-lens.txt", "-extract-ra の入力（Lens のテキスト）")
+	raOut := flag.String("ra-out", "../data/eval/ra_scenarios.md", "-extract-ra の出力")
 	flag.Parse()
+
+	if *validate {
+		return runValidate(*casesPath)
+	}
+	if *extractRA {
+		return runExtractRA(*raSrc, *raOut)
+	}
 
 	ks, err := parseKs(*kFlag)
 	if err != nil {

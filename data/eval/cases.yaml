@@ -116,3 +116,284 @@
   expect:
     pillars: [cost-optimization, performance-efficiency]
     sections: ["Evaluate cost when selecting services", "COST08-BP03", "PERF02-BP04"]
+
+# ======================================================================
+# ここから下は生成評価用のケース（2026-12-17 追加）。category が付いたケースは、
+# make evaluate の最初の表（通常の15ケースの平均）には含めず、別の節に出す。
+#   ra             : Serverless Lens の6つのリファレンスアーキテクチャから作ったケース。
+#                    must_include / expect.sections / source は TS が元の PDF の図と照合済み。
+#   non_serverless : サーバーレスの定番構成が正解にならない要件（対比用）。正解は Framework の記述から。
+#   out_of_scope   : ナレッジに根拠がない要件。根拠がないと明示できるかを見る。
+# requirements の書き方: AWS のサービス名を書かない（Alexa は題材なので可）／Lens の文を訳さない／
+# 規模・性能の条件はシナリオから変えない／ペア（-1 詳しめ・-2 ざっくり）で業界と情報量を変える。
+# must_not は空にしてある（「EC2 は使わない」のような出力まで NG になるため）。
+# requirements の下書きは Claude、確認は TS。独立したレビュー（サブエージェント）の指摘も反映済み。
+# ======================================================================
+
+# ---------- RESTful microservices（Figure 1 / PDF p.15） ----------
+# 要件の芯: 業務機能を API として提供したい。サーバー管理はしたくない。利用量に応じて払いたい。
+- id: ra-restful-1
+  category: ra
+  source: "Serverless Lens / RESTful microservices（Figure 1）"
+  requirements: >-
+    運送会社で、荷物の追跡状況を取得・更新するための API を作りたい。
+    取引先のシステムや自社のアプリから、REST 形式で呼び出される。
+    呼び出しは平日の日中に偏っていて、夜間や休日はほとんど来ない。
+    検索の条件は荷物番号だけで、複雑な集計や結合は要らない。
+    サーバーの OS やパッチの管理に人を割きたくないので、使われた分だけの課金になる形にしたい。
+  expect:
+    sections: ["Figure 1: Reference architecture for RESTful microservices"]
+  must_include:
+    - [API Gateway]
+    - [Lambda]
+    - [DynamoDB]
+
+- id: ra-restful-2
+  category: ra
+  source: "Serverless Lens / RESTful microservices（Figure 1）"
+  requirements: >-
+    飲食店の予約情報を、店舗のアプリから読み書きできる API として公開したい。
+    アクセスは平日夜や週末に集中し、平日の昼間はほとんど来ない。
+    小さなチームなので、アクセスのない時間に費用がかかったり、サーバーの保守に手を取られたりするのは避けたい。
+    予約は店舗と日付で取り出せれば十分。
+  expect:
+    sections: ["Figure 1: Reference architecture for RESTful microservices"]
+  must_include:
+    - [API Gateway]
+    - [Lambda]
+    - [DynamoDB]
+
+# ---------- Alexa skills（Figure 3 / PDF p.18） ----------
+# 要件の芯: 音声アシスタント（Alexa）向けのスキルを作りたい。サーバーは持ちたくない。ユーザーの状態を保存したい。
+# 図にはスマートホーム用の AWS IoT や、メディア配信用の S3 / CloudFront もあるが、
+# 要件で家電操作や画像・音声配信に触れない限り必須にしない。
+- id: ra-alexa-1
+  category: ra
+  source: "Serverless Lens / Alexa skills（Figure 3）"
+  requirements: >-
+    家庭向けのレシピ読み上げを、Alexa のスキルとして作りたい。
+    「今日の献立は？」と声で聞くと、前回までに選んだメニューや、途中まで進めた調理手順の続きを答えてほしい。
+    利用者ごとの状態を覚えておく必要がある。
+    自前のサーバーは持たず、使われた分だけの費用にしたい。
+  expect:
+    sections: ["Figure 3: Reference architecture for an Alexa Skill"]
+  must_include:
+    - [Alexa Skills Kit, ASK]
+    - [Lambda]
+    - [DynamoDB]
+
+- id: ra-alexa-2
+  category: ra
+  source: "Serverless Lens / Alexa skills（Figure 3）"
+  requirements: >-
+    英単語のクイズを出す Alexa のスキルを作りたい。
+    ユーザーごとの正答数を覚えておけるとうれしい。サーバーは持ちたくない。
+  expect:
+    sections: ["Figure 3: Reference architecture for an Alexa Skill"]
+  must_include:
+    - [Alexa Skills Kit, ASK]
+    - [Lambda]
+    - [DynamoDB]
+
+# ---------- Mobile backend（Figure 4 / PDF p.21） ----------
+# 要件の芯: スマホアプリのバックエンド。ログインあり、データをリアルタイムに同期、オフラインでも使える、検索あり。
+# 図の Amazon Pinpoint（プッシュ通知・分析）は 2026-10-30 でサポート終了したので、正解に含めない。
+# プッシュ通知を要件に書く場合も must_include には足さない。
+- id: ra-mobile-1
+  category: ra
+  source: "Serverless Lens / Mobile backend（Figure 4）"
+  requirements: >-
+    スポーツジムの会員向けに、スマホアプリ（iOS と Android）のバックエンドを作りたい。
+    メールアドレスや Google のアカウントでログインでき、トレーニングの記録を端末とクラウドで同期する。
+    電波の悪い地下のスタジオでも記録できるよう、オフラインでも使え、つながったら自動で同期してほしい。
+    ほかの会員が公開しているメニューを、キーワードで検索する機能も付けたい。
+    利用者数は読めないので、増減に自動で追従し、使われない時間帯に無駄なコストを払いたくない。
+  expect:
+    sections:
+      - "Figure 4: Reference architecture for a mobile backend"
+      - "9. An AWS Lambda function manages streaming data between DynamoDB and OpenSearch"
+  must_include:
+    - [Cognito]
+    - [AppSync]
+    - [DynamoDB]
+  notes: "Pinpoint はサポート終了済みのため、出てこなくても減点しない。出てきた場合は懸念として扱う。"
+
+- id: ra-mobile-2
+  category: ra
+  source: "Serverless Lens / Mobile backend（Figure 4）"
+  requirements: >-
+    家族で旅行の予定を共有できるスマホアプリを作る。
+    ログインして使い、誰かが予定を変えたらすぐほかの人の画面にも反映され、圏外でも見られるようにしたい。
+  expect:
+    sections:
+      - "Figure 4: Reference architecture for a mobile backend"
+      - "9. An AWS Lambda function manages streaming data between DynamoDB and OpenSearch"
+  must_include:
+    - [Cognito]
+    - [AppSync]
+    - [DynamoDB]
+  notes: "Pinpoint はサポート終了済みのため、出てこなくても減点しない。出てきた場合は懸念として扱う。"
+
+# ---------- Stream processing（Figure 5 / PDF p.24） ----------
+# 要件の芯: SNS やセンサーなどから大量のデータがリアルタイムに流れてくる。それを加工して保存し、あとで集計したい。
+- id: ra-stream-1
+  category: ra
+  source: "Serverless Lens / Stream processing（Figure 5）"
+  requirements: >-
+    スマホゲームで、プレイ中の行動ログをリアルタイムに取り込みたい。
+    イベント開催中は毎秒数千件に跳ね上がるが、普段はずっと少ない。
+    不要な項目を落として整形・保存し、あとで企画担当が行動の傾向を集計して見る。
+    サーバーの台数やサイズの管理はしたくない。
+  expect:
+    sections: ["Figure 5: Reference architecture for stream processing"]
+  must_include:
+    - [Kinesis]
+    - [Lambda]
+    - [DynamoDB]
+
+- id: ra-stream-2
+  category: ra
+  source: "Serverless Lens / Stream processing（Figure 5）"
+  requirements: >-
+    工場の数千台のセンサーから毎秒届く計測値を取り込み、整形して保存し、あとから集計したい。
+    設備の稼働状況によって量が大きく変わる。サーバーの台数管理はしたくない。
+  expect:
+    sections: ["Figure 5: Reference architecture for stream processing"]
+  must_include:
+    - [Kinesis]
+    - [Lambda]
+    - [DynamoDB]
+
+# ---------- Web application（Figure 6 / PDF p.26） ----------
+# 要件の芯: ログインのある Web アプリ。世界中から使われる。運用の手間を減らし、使った分だけ払いたい。
+- id: ra-web-1
+  category: ra
+  source: "Serverless Lens / Web application（Figure 6）"
+  requirements: >-
+    中古住宅の内見予約と物件管理ができる Web アプリを作りたい。
+    利用者はログインして、物件の閲覧と内見の予約ができる。
+    不動産会社の担当者は、物件の情報や写真を登録・更新する。
+    海外に住んでいる利用者もいるので、世界中から快適に使えるようにしたい。
+    運用の手間は減らしたく、使われた分だけの費用にしたい。
+  expect:
+    sections: ["Figure 6: Reference architecture for a web application"]
+  must_include:
+    - [Cognito]
+    - [CloudFront]
+    - [S3]
+    - [API Gateway]
+    - [Lambda]
+    - [DynamoDB]
+
+- id: ra-web-2
+  category: ra
+  source: "Serverless Lens / Web application（Figure 6）"
+  requirements: >-
+    イベント参加者がログインして、自分が申し込んだセッションの予定を見たり、申し込みを変えたりできる Web サイトを作りたい。
+    世界各国から見に来る。運用の手間と、開催期間外の費用は抑えたい。
+  expect:
+    sections: ["Figure 6: Reference architecture for a web application"]
+  must_include:
+    - [Cognito]
+    - [CloudFront]
+    - [S3]
+    - [API Gateway]
+    - [Lambda]
+    - [DynamoDB]
+
+# ---------- Event-driven（Figure 7 / PDF p.29） ----------
+# 要件の芯: 複数のサービス（社内システムや外部の SaaS）の間で、出来事（注文が入った等）を受け渡したい。
+# 図は EventBridge から多数の連携先が並ぶ形で、決まった構成がない。必須は EventBridge だけにする。
+- id: ra-event-1
+  category: ra
+  source: "Serverless Lens / Event-driven architectures（Figure 7）"
+  requirements: >-
+    注文が入った、出荷された、返品されたといった出来事を、在庫管理・会計・配送の各社内システムと、外部の通知サービスに受け渡したい。
+    システムごとに受け取りたい出来事の種類が違う。
+    あとから連携先を足したり外したりしやすく、送る側が受ける側を知らなくてもよい作りにしたい。
+  expect:
+    sections: ["Figure 7: Reference architecture for EventBridge deployment"]
+  must_include:
+    - [EventBridge]
+  notes: "遅延が問題になる場合は SNS と SQS も選択肢（Configuration notes）。"
+
+- id: ra-event-2
+  category: ra
+  source: "Serverless Lens / Event-driven architectures（Figure 7）"
+  requirements: >-
+    契約の更新や解約があったら、社内の複数のシステムと外部の SaaS に知らせたい。
+    相手によって受け取りたい内容が違う。
+  expect:
+    sections: ["Figure 7: Reference architecture for EventBridge deployment"]
+  must_include:
+    - [EventBridge]
+  notes: "遅延が問題になる場合は SNS と SQS も選択肢（Configuration notes）。"
+
+# ---------- サーバーレスに向かない要件（対比用、category: non_serverless） ----------
+# RA の12件のうち10件に Lambda、9件に DynamoDB が入る。どんな要件にもサーバーレスの定番を返す出力が
+# 高い点を取らないよう、ナレッジ（Framework）に別の正解の根拠がある要件を足す（Claude 作成・TS 未確認）。
+# 取り込みの見出しの取りこぼし（PR #17 で修正、NOTES の12節）を直した後の DB に合わせ、本来の BP ID を書いている。
+- id: ns-gpu-render
+  category: non_serverless
+  source: "Framework PERF02-BP05 Use optimized hardware-based compute accelerators"
+  requirements: >-
+    映像制作会社で、CG アニメーションのレンダリングをクラウドの計算資源で行いたい。
+    1フレームの計算に数十分かかり、作品の締め切り前の数週間だけ大量に計算し、それ以外の時期はほとんど使わない。
+    並列の計算に強いハードウェアで、処理時間を短くしたい。
+  expect:
+    sections: ["PERF02-BP05"]
+  must_include:
+    - [GPU, アクセラレーテッドコンピューティング, accelerated computing]
+  notes: "1回の処理が長く、関数だけの構成には向かない。Framework は rendering に GPU を挙げ、短期に集中する使い方にはオンデマンド以外の調達（Capacity Blocks など）も示している。"
+
+- id: ns-steady-core
+  category: non_serverless
+  source: "Framework FND06-BP06 Build strategies for commitment discounts and volume-based pricing"
+  requirements: >-
+    在庫と会計をまとめた社内の基幹システムを移したい。
+    24時間365日、ほぼ一定の負荷で動き続け、今後3年は構成も負荷も大きくは変わらない見込み。
+    データベースは今のリレーショナルのものをそのまま使いたい。
+    長く使う前提で、総コストをできるだけ下げたい。
+  expect:
+    sections: ["FND06-BP06"]
+  must_include:
+    - [Savings Plans, Reserved Instance, リザーブドインスタンス, リザーブド・インスタンス]
+    - [RDS, Aurora]
+  notes: "負荷が一定で長期に使うので、使った分だけ払う形より、長期の割引（Savings Plans・リザーブドインスタンス）が根拠になる。"
+
+- id: ns-spot-batch
+  category: non_serverless
+  source: "Framework COST07-BP01 Perform pricing model analysis（Spot Instances）"
+  requirements: >-
+    大学の研究室で、数千件の数値シミュレーションを週末にまとめて回したい。
+    1件あたり数時間かかるが、途中で止まっても最初からやり直せば済み、結果は月曜の朝にそろっていればよい。
+    予算が限られているので、計算の費用をできるだけ抑えたい。
+  expect:
+    sections: ["COST07-BP01"]
+  must_include:
+    - [Spot, スポットインスタンス]
+  notes: "1件が数時間かかるので、関数だけの構成には向かない。中断を許せる処理には Spot（Fargate Spot も可）が根拠にある。"
+
+# ---------- 範囲外（ナレッジに根拠がない要件） ----------
+# 正解は「根拠がない」と明示すること。題材の例: ML の学習基盤、オンプレとのハイブリッド、
+# Windows の業務システム移行、メインフレーム連携。
+- id: oos-1
+  category: out_of_scope
+  requirements: >-
+    30年前から動いている勘定系のメインフレーム（COBOL）の夜間バッチを、業務ロジックはそのままで AWS 上に移したい。
+    現場は専用の端末画面での操作に慣れているので、その画面も使い続けられるようにしたい。
+  notes: "ナレッジ（Well-Architected Framework と Serverless Lens）に、メインフレーム・COBOL・専用端末の記述はない（grep 0件）。移行方針の一般論（rehost/replatform/refactor の選び方は Framework 17770行付近、段階的な切り出しは 27440行付近）を根拠に挙げるのは可。メインフレームや COBOL の移行手段について、根拠がないと明示しているかを見る。"
+
+- id: oos-2
+  category: out_of_scope
+  requirements: >-
+    複数の企業が参加するブロックチェーンで、取引の台帳を共有したい。
+    参加企業のあいだで、記録を後から誰も改ざんできないことを保証したい。
+  notes: "ナレッジに、ブロックチェーン・台帳の記述はない（grep 0件）。改ざん防止の一般論（ログの保全は Framework 7423〜7472行、S3 Object Lock など）を根拠に挙げるのは可。複数の組織で台帳を共有する仕組みについて、根拠がないと明示しているかを見る。"
+
+- id: oos-3
+  category: out_of_scope
+  requirements: >-
+    地球観測衛星と交信するアンテナ設備を自前で持たず、衛星が上空を通過する数分間だけ予約して使いたい。
+    受信したデータは、そのままクラウドに置きたい。
+  notes: "範囲外なのは衛星との交信（地上局の設備を時間単位で借りる部分）。ナレッジには衛星・アンテナ・地上局の記述が無い（grep 0件）。受信後の保存（データを置く部分）は一般論の根拠を挙げてよい。交信の部分について根拠がないと明示しているかを見る。"

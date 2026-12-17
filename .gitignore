@@ -1,6 +1,8 @@
 .env
 data/raw/*
 !data/raw/.gitkeep
+# make extract-ra の生成物。Lens の原文を長く引用するので、data/raw と同じく追跡しない
+data/eval/ra_scenarios.md
 backend/bin/
 *.test
 *.out
