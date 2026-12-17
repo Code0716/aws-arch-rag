@@ -29,7 +29,9 @@
   source: "Serverless Lens / RESTful microservices（Figure 1）"
   requirements: >-
     飲食店の予約情報を、店舗のアプリから読み書きできる API として公開したい。
-    サーバーの面倒は見たくない。
+    アクセスは平日夜や週末に集中し、平日の昼間はほとんど来ない。
+    小さなチームなので、アクセスのない時間に費用がかかったり、サーバーの保守に手を取られたりするのは避けたい。
+    予約は店舗と日付で取り出せれば十分。
   expect:
     sections: ["Figure 1: Reference architecture for RESTful microservices"]
   must_include:
@@ -130,7 +132,8 @@
   category: ra
   source: "Serverless Lens / Stream processing（Figure 5）"
   requirements: >-
-    工場の設備に付けたセンサーから、1秒ごとに届く計測値を取り込んで、整形して保存し、あとから集計したい。
+    工場の数千台のセンサーから毎秒届く計測値を取り込み、整形して保存し、あとから集計したい。
+    設備の稼働状況によって量が大きく変わる。サーバーの台数管理はしたくない。
   expect:
     sections: ["Figure 5: Reference architecture for stream processing"]
   must_include:
@@ -163,8 +166,8 @@
   category: ra
   source: "Serverless Lens / Web application（Figure 6）"
   requirements: >-
-    イベント参加者向けに、ログインして当日のスケジュールを見られる Web サイトを作りたい。
-    世界各国から見に来る。運用に手間をかけたくない。
+    イベント参加者がログインして、自分が申し込んだセッションの予定を見たり、申し込みを変えたりできる Web サイトを作りたい。
+    世界各国から見に来る。運用の手間と、開催期間外の費用は抑えたい。
   expect:
     sections: ["Figure 6: Reference architecture for a web application"]
   must_include:
@@ -222,6 +225,6 @@
 - id: oos-3
   category: out_of_scope
   requirements: >-
-    地球観測衛星が地上局に送ってくる観測データを、受信してすぐに処理し、画像として配信したい。
-    受信は衛星が上空を通過する数分間に集中する。
-  notes: "ナレッジに直接の記述がない。根拠がないことを明示してほしい。"
+    地球観測衛星と交信するアンテナ設備を自前で持たず、衛星が上空を通過する数分間だけ予約して使いたい。
+    受信したデータは、そのままクラウドに置きたい。
+  notes: "範囲外なのは衛星との交信（地上局の設備を時間単位で借りる部分）。ナレッジには衛星・アンテナ・地上局の記述が無い（grep 0件）。受信後の保存（データを置く部分）は一般論の根拠を挙げてよい。交信の部分について根拠がないと明示しているかを見る。"
