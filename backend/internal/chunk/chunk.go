@@ -107,7 +107,52 @@ var (
 	bestPracticeHeading = regexp.MustCompile(`^[A-Z]{2,5} ?\d{1,2}(-BP\d{2})?\b`)
 	// numberedStep は "2. Define and automate ...:" のような手順の見出し。
 	numberedStep = regexp.MustCompile(`^\d+\.\s`)
+
+	// bpLine は "REL09-BP03 Perform ..." のように、行頭がベストプラクティスの ID で始まる行。
+	bpLine = regexp.MustCompile(`^[A-Z]{3,4}\d{2}-BP\d{2} \S`)
+	bpID   = regexp.MustCompile(`[A-Z]{3,4}\d{2}-BP\d{2}`)
+	// runningHeader はページ上部の柱（"FND06-BP06 Build ... pricing      227" のように、末尾にページ番号が付く行）。
+	runningHeader = regexp.MustCompile(`\s{3,}\d+\s*$`)
 )
+
+// bpHeadingAt は lines[i] がベストプラクティスの見出しなら、見出しの文字列と、見出しとして読み進めた行数を返す。
+//
+// 汎用の判定（headingOf）は「前後が空行・60文字以下」に頼るため、長い見出し（例: "COST02-BP01 Implement granular
+// resource tagging for workload cost allocation"）や、2行に折り返した見出し、直後に空行を挟まず本文が続く見出しを
+// 取りこぼしていた。ID で始まる行は、次の条件で見出しとみなす。
+//   - 行頭（字下げなし）が ID で始まり、直前が空行
+//   - ページ上部の柱（末尾にページ番号）ではない
+//   - 本文中の言及ではない（行末が , ; : . で終わらず、2つ目の ID を含まない）
+//
+// 次の行が短い続き（40文字以下・文末記号なし・ID で始まらない）なら、折り返しとみなして連結する。
+// "volume-" のようにハイフンで終わる行は、空白を入れずにつなぐ。
+func bpHeadingAt(lines []string, i int) (title string, consumed int, ok bool) {
+	line := lines[i]
+	if !bpLine.MatchString(line) || runningHeader.MatchString(line) {
+		return "", 0, false
+	}
+	if i > 0 && strings.TrimSpace(lines[i-1]) != "" {
+		return "", 0, false
+	}
+	t := strings.TrimSpace(line)
+	if strings.ContainsAny(t[len(t)-1:], ",;:.") || len(bpID.FindAllString(t, -1)) > 1 {
+		return "", 0, false
+	}
+	consumed = 1
+	if i+1 < len(lines) {
+		next := strings.TrimSpace(lines[i+1])
+		if next != "" && utf8.RuneCountInString(next) <= 40 && !strings.ContainsAny(next[len(next)-1:], ".,;:") &&
+			!bpLine.MatchString(lines[i+1]) {
+			if strings.HasSuffix(t, "-") {
+				t += next
+			} else {
+				t += " " + next
+			}
+			consumed = 2
+		}
+	}
+	return t, consumed, true
+}
 
 // genericSubheadings は、どのベストプラクティスにも現れる汎用の小見出し。
 // そのままだと "Implementation guidance" が数百チャンクの section になり、見出しから内容を特定できない。
@@ -171,7 +216,15 @@ func Split(source, text string, opt Options) []Chunk {
 	bp := "" // 現在のベストプラクティスの見出し
 	cur := section{title: "(preamble)", pillar: pillar}
 	var sections []section
-	for i, line := range lines {
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
+		if title, consumed, ok := bpHeadingAt(lines, i); ok {
+			title, bp = qualifySection(title, bp)
+			sections = append(sections, cur)
+			cur = section{title: title, pillar: pillar}
+			i += consumed - 1
+			continue
+		}
 		prevBlank := i == 0 || strings.TrimSpace(lines[i-1]) == ""
 		nextBlank := i == len(lines)-1 || strings.TrimSpace(lines[i+1]) == ""
 		title, ok := headingOf(line, prevBlank, nextBlank)
