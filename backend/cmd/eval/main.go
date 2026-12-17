@@ -2,15 +2,19 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Code0716/aws-arch-rag/backend/internal/config"
 	"github.com/Code0716/aws-arch-rag/backend/internal/embed"
@@ -39,6 +43,14 @@ func run() error {
 	extractRA := flag.Bool("extract-ra", false, "Serverless Lens のリファレンスアーキテクチャ6シナリオを抜き出して Markdown に書いて終わる（課金なし）")
 	raSrc := flag.String("ra-src", "../data/raw/wellarchitected-serverless-applications-lens.txt", "-extract-ra の入力（Lens のテキスト）")
 	raOut := flag.String("ra-out", "../data/eval/ra_scenarios.md", "-extract-ra の出力")
+	doRun := flag.Bool("run", false, "各ケースを生成して outputs.jsonl に保存する（Claude の課金が発生する）")
+	noRAG := flag.Bool("norag", false, "-run で、RAG なし（文書を渡さない）の生成も行う")
+	repeat := flag.Int("repeat", 1, "-run で各ケースを生成する回数（ばらつきの基準線を取るときは 2）")
+	genK := flag.Int("gen-k", 8, "-run で生成に渡すチャンク数（サーバーの既定と同じ 8）")
+	outDir := flag.String("out", "", "-run の保存先（既定: ../data/eval/runs/<日時>-<label>）")
+	fromRun := flag.String("from-run", "", "保存済みの実行ディレクトリを読み、生成をせずに集計する（課金なし）")
+	limit := flag.Int("limit", 0, "先頭の N ケースだけ使う（0 は全件）")
+	only := flag.String("only", "", "指定した ID のケースだけ使う（カンマ区切り）")
 	flag.Parse()
 
 	if *validate {
@@ -46,6 +58,12 @@ func run() error {
 	}
 	if *extractRA {
 		return runExtractRA(*raSrc, *raOut)
+	}
+	if err := checkRunFlags(*doRun, *fromRun != "", *repeat, *genK); err != nil {
+		return err
+	}
+	if *fromRun != "" {
+		return runFromRun(*fromRun)
 	}
 
 	ks, err := parseKs(*kFlag)
@@ -61,9 +79,21 @@ func run() error {
 	for _, w := range warnings {
 		fmt.Fprintln(os.Stderr, "warning:", w)
 	}
+	allCases := len(cases)
+	var ids []string
+	if *only != "" {
+		for _, id := range strings.Split(*only, ",") {
+			if id = strings.TrimSpace(id); id != "" {
+				ids = append(ids, id)
+			}
+		}
+	}
+	if cases, err = evaluate.FilterCases(cases, ids, *limit); err != nil {
+		return err
+	}
 
 	var cfg config.Config
-	if *doGenerate {
+	if *doGenerate || *doRun {
 		cfg, err = config.LoadServer()
 	} else {
 		cfg, err = config.Load()
@@ -93,8 +123,20 @@ func run() error {
 		retriever.Translate = translate.NewAnthropic(cfg.AnthropicAPIKey, cfg.TranslateModel)
 	}
 	var gen *generate.Generator
-	if *doGenerate {
+	if *doGenerate || *doRun {
 		gen = &generate.Generator{LLM: generate.NewAnthropic(cfg.AnthropicAPIKey, cfg.ClaudeModel), Log: log}
+	}
+	if *doRun {
+		dir := *outDir
+		if dir == "" {
+			dir = filepath.Join("../data/eval/runs", time.Now().Format("20060102-150405")+"-"+*label)
+		}
+		return runGenerate(ctx, os.Stdout, retriever, gen, cases, runOpts{
+			Label: *label, Model: cfg.ClaudeModel, OutDir: dir, NoRAG: *noRAG,
+			Repeat: *repeat, GenK: *genK, AllCases: allCases,
+			CasesPath: *casesPath, GitSHA: gitSHA(), Translate: *doTranslate, TranslateModel: translateModel(*doTranslate, cfg),
+			EmbedModel: cfg.EmbedModel, EmbedDim: cfg.EmbedDim,
+		})
 	}
 
 	results := make([]evaluate.CaseResult, 0, len(cases))
@@ -127,6 +169,59 @@ func run() error {
 
 	evaluate.WriteMarkdown(os.Stdout, *label, ks, results)
 	return nil
+}
+
+// checkRunFlags は、-run 用のフラグが -run なしで黙って無視されることと、
+// -from-run が他の指定を黙って無視することを防ぐ。
+func checkRunFlags(doRun, fromRun bool, repeat, genK int) error {
+	set := map[string]bool{}
+	flag.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	if fromRun {
+		for _, name := range []string{"run", "generate", "translate", "norag", "repeat", "gen-k", "out", "limit", "only"} {
+			if set[name] {
+				return fmt.Errorf("-from-run は -%s と一緒に指定できません（保存済みの集計だけを行う）", name)
+			}
+		}
+		return nil
+	}
+	if !doRun {
+		for _, name := range []string{"norag", "repeat", "gen-k", "out"} {
+			if set[name] {
+				return fmt.Errorf("-%s は -run と一緒に指定してください", name)
+			}
+		}
+		return nil
+	}
+	if set["generate"] {
+		return errors.New("-run と -generate は一緒に指定できません")
+	}
+	if repeat < 1 {
+		return errors.New("-repeat は 1 以上で指定してください")
+	}
+	if genK < 1 {
+		return errors.New("-gen-k は 1 以上で指定してください（0 だと文書なしのまま rag として課金される）")
+	}
+	return nil
+}
+
+// gitSHA は実行時のコミット。取れなければ空。未コミットの変更があれば末尾に -dirty を付ける。
+func gitSHA() string {
+	out, err := exec.Command("git", "rev-parse", "HEAD").Output()
+	if err != nil {
+		return ""
+	}
+	sha := strings.TrimSpace(string(out))
+	if st, err := exec.Command("git", "status", "--porcelain").Output(); err == nil && len(bytes.TrimSpace(st)) > 0 {
+		sha += "-dirty"
+	}
+	return sha
+}
+
+func translateModel(on bool, cfg config.Config) string {
+	if !on {
+		return ""
+	}
+	return cfg.TranslateModel
 }
 
 // parseKs は "3,5,10" を昇順・重複なしの []int にする。

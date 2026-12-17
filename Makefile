@@ -3,7 +3,7 @@ export
 
 K ?= 5
 
-.PHONY: up down demo demo-ingest demo-ingest-sample mock extract ingest search sections server web evaluate validate-cases extract-ra test vet
+.PHONY: eval-run eval-from-run up down demo demo-ingest demo-ingest-sample mock extract ingest search sections server web evaluate validate-cases extract-ra test vet
 
 # PDF なしで試す: data/sample の短いサンプル文書（自作）を取り込む。Voyage の API キーは必要
 demo-ingest-sample:
@@ -60,6 +60,15 @@ web:
 # TRANSLATE=1 で検索前に要件を英語に訳す（TRANSLATE_MODEL を使う。Claude の課金あり）
 evaluate:
 	cd backend && go run ./cmd/eval -k $(K) -label "$(or $(LABEL),baseline)" $(if $(GENERATE),-generate) $(if $(TRANSLATE),-translate)
+
+# 各ケースを生成して data/eval/runs/<日時>-<LABEL>/outputs.jsonl に保存する。Claude の課金が発生する。
+# 使い方: make eval-run [NORAG=1] [REPEAT=2] [LIMIT=2] [ONLY=id1,id2] [LABEL=...]
+eval-run:
+	cd backend && go run ./cmd/eval -run -label "$(or $(LABEL),baseline)" $(if $(NORAG),-norag) $(if $(REPEAT),-repeat $(REPEAT)) $(if $(LIMIT),-limit $(LIMIT)) $(if $(ONLY),-only $(ONLY))
+
+# 保存済みの実行を読み、生成をせずに集計する。課金なし。使い方: make eval-from-run RUN=../data/eval/runs/<dir>
+eval-from-run:
+	cd backend && go run ./cmd/eval -from-run $(RUN)
 
 # 評価ケース（data/eval/cases.yaml）の形式を検証する。課金なし。DB に接続できれば expect.sections の実在も確かめる。
 # CASES=../data/eval/cases.sample.yaml のように、別のファイルも指定できる
