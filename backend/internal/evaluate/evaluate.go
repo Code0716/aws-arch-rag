@@ -86,6 +86,13 @@ func validateCase(c Case) (warnings []string, err error) {
 	warn := func(format string, a ...any) {
 		warnings = append(warnings, fmt.Sprintf("case %q: ", c.ID)+fmt.Sprintf(format, a...))
 	}
+	// 要件の文に、正解（must_include）の語がそのまま書かれていると、出力にその語が出るのは当然になり、
+	// 充足率が実力より高く出る。書き手が答えを漏らしていないかの確認。
+	for _, ph := range c.MustInclude {
+		if v, ok := ph.Matches(c.Requirements); ok {
+			warn("requirements に must_include の語 %q が書かれています（答えが漏れて、充足率が高く出ます）", v)
+		}
+	}
 	switch c.Category {
 	case CategoryDefault:
 		if !hasExpect {
@@ -173,7 +180,7 @@ func FirstSectionRank(e Expect, hits []store.Hit) int {
 // Score は1ケースの検索結果（hits は順位順、通常は最大の k 件）を、各 k で採点する。
 // 見出しの recall を主、柱の recall を参考として別々に計算する。
 func Score(c Case, hits []store.Hit, ks []int) CaseResult {
-	r := CaseResult{ID: c.ID, Ks: ks, HasSections: len(c.Expect.Sections) > 0}
+	r := CaseResult{ID: c.ID, Category: c.Category, Ks: ks, HasSections: len(c.Expect.Sections) > 0}
 	for _, k := range ks {
 		top := hits[:min(k, len(hits))]
 		r.Section = append(r.Section, SectionRecall(c.Expect, top))

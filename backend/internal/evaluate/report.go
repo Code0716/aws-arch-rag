@@ -9,7 +9,9 @@ import (
 // CaseResult は1ケースの評価結果。Generated が false の場合、出力評価は行っていない。
 // Section / Pillar は Ks と同じ並びで、k ごとの recall を持つ。
 type CaseResult struct {
-	ID          string
+	ID string
+	// Category は Case.Category。通常（空）以外は、見出し recall の平均に含めず、別の表に出す。
+	Category    string
 	Ks          []int
 	Section     []Recall // 見出し単位（主な指標）
 	Pillar      []Recall // 柱単位（参考）
@@ -33,6 +35,7 @@ type Summary struct {
 	Ks           []int
 	MeanSection  []float64 // 見出しの期待値があるケースの平均
 	MeanPillar   []float64 // 柱の期待値があるケースの平均
+	PillarCases  []int     // k ごとの、柱の期待値があるケース数
 	MRR          float64   // 見出しの期待値があるケースの平均
 	Generated    int
 	SchemaOK     int
@@ -45,6 +48,7 @@ type Summary struct {
 func Summarize(results []CaseResult, ks []int) Summary {
 	s := Summary{Cases: len(results), Ks: ks, MeanSection: make([]float64, len(ks)), MeanPillar: make([]float64, len(ks))}
 	pillarCases := make([]int, len(ks))
+	s.PillarCases = pillarCases
 	for _, r := range results {
 		if r.HasSections {
 			s.SectionCases++
@@ -97,9 +101,38 @@ func Summarize(results []CaseResult, ks []int) Summary {
 // WriteMarkdown は label / ks とともに結果を Markdown の表で出力する。
 // 見出し recall（主な指標）を左、柱 recall（参考）を右に置く。
 // 改善の前後で同じ形式の表を並べて比較できる。
+//
+// 最初の表は category が空（通常）のケースだけを集計する。ra と out_of_scope のケースは、
+// 平均に混ぜず、その後ろに別の節として出す（通常の15ケースの数字を比べ続けられるように）。
 func WriteMarkdown(w io.Writer, label string, ks []int, results []CaseResult) {
-	s := Summarize(results, ks)
+	var normal, ra, oos []CaseResult
+	for _, r := range results {
+		switch r.Category {
+		case CategoryRA:
+			ra = append(ra, r)
+		case CategoryOutOfScope:
+			oos = append(oos, r)
+		default:
+			normal = append(normal, r)
+		}
+	}
 	fmt.Fprintf(w, "## 評価結果: %s (k=%s)\n\n", label, joinInts(ks))
+	writeGroup(w, ks, normal)
+
+	if len(ra) > 0 {
+		fmt.Fprintf(w, "\n### RA ケース（Serverless Lens のリファレンスアーキテクチャ由来・上の平均には含めない）\n\n")
+		writeGroup(w, ks, ra)
+	}
+	if len(oos) > 0 {
+		fmt.Fprintf(w, "\n### 範囲外ケース（ナレッジに根拠がない要件・見出し recall の対象外）\n\n")
+		fmt.Fprintf(w, "検索の結果そのものは評価しない。根拠不足を明示できているかは、生成の出力で見る。\n\n")
+		writeGroup(w, ks, oos)
+	}
+}
+
+// writeGroup は1グループ（通常・ra・範囲外のどれか）の集計表とケースごとの表を出す。
+func writeGroup(w io.Writer, ks []int, results []CaseResult) {
+	s := Summarize(results, ks)
 	fmt.Fprintf(w, "| 指標 | 値 |\n|---|---|\n")
 	fmt.Fprintf(w, "| ケース数 | %d |\n", s.Cases)
 	fmt.Fprintf(w, "| うち見出しの期待値あり | %d |\n", s.SectionCases)
@@ -108,7 +141,7 @@ func WriteMarkdown(w io.Writer, label string, ks []int, results []CaseResult) {
 	}
 	fmt.Fprintf(w, "| 見出し MRR | %s |\n", meanCell(s.MRR, s.SectionCases))
 	for i, k := range ks {
-		fmt.Fprintf(w, "| 柱 recall@%d (平均・参考) | %.3f |\n", k, s.MeanPillar[i])
+		fmt.Fprintf(w, "| 柱 recall@%d (平均・参考) | %s |\n", k, meanCell(s.MeanPillar[i], s.PillarCases[i]))
 	}
 	if s.Generated > 0 {
 		ok := s.Generated - s.GenerateFail

@@ -3,6 +3,7 @@ package evaluate
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 	"gopkg.in/yaml.v3"
@@ -46,12 +47,49 @@ func Normalize(s string) string {
 }
 
 // Matches は text に Phrase のどれかの言い換えが含まれているかを返す。含まれていれば、一致した言い換え（書いたままの形）も返す。
+//
+// 言い換えの端が英数字のときは、その外側が英数字でない場合だけ一致とみなす（単語の境界）。
+// 例: "ASK" は "task" や "basket" には一致しないが、"ASK を使う" や "ASKの設定" には一致する。
+// 端が日本語のときは、これまでどおり単純な部分一致。
 func (p Phrase) Matches(text string) (string, bool) {
 	t := Normalize(text)
 	for _, v := range p {
-		if strings.Contains(t, Normalize(v)) {
+		if containsWord(t, Normalize(v)) {
 			return v, true
 		}
 	}
 	return "", false
+}
+
+func containsWord(text, v string) bool {
+	first, firstSize := utf8.DecodeRuneInString(v)
+	last, _ := utf8.DecodeLastRuneInString(v)
+	for from := 0; from < len(text); {
+		i := strings.Index(text[from:], v)
+		if i < 0 {
+			return false
+		}
+		start := from + i
+		end := start + len(v)
+		ok := true
+		if isASCIIAlnum(first) && start > 0 {
+			if r, _ := utf8.DecodeLastRuneInString(text[:start]); isASCIIAlnum(r) {
+				ok = false
+			}
+		}
+		if ok && isASCIIAlnum(last) && end < len(text) {
+			if r, _ := utf8.DecodeRuneInString(text[end:]); isASCIIAlnum(r) {
+				ok = false
+			}
+		}
+		if ok {
+			return true
+		}
+		from = start + firstSize
+	}
+	return false
+}
+
+func isASCIIAlnum(r rune) bool {
+	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'
 }

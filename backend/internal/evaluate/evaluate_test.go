@@ -175,3 +175,54 @@ func TestWriteMarkdownSummary(t *testing.T) {
 		t.Errorf("case without sections should show '-':\n%s", out)
 	}
 }
+
+// ra と out_of_scope のケースは、最初の表の平均に混ざらず、別の節に出る。
+func TestWriteMarkdownSeparatesCategories(t *testing.T) {
+	ks := []int{5}
+	one := []Recall{{Value: 1, Found: 1, Total: 1}}
+	zero := []Recall{{Value: 0, Found: 0, Total: 1}}
+	normal := CaseResult{ID: "n1", Ks: ks, HasSections: true, ReciprocalRank: 1, Section: one, Pillar: one}
+	ra := CaseResult{ID: "ra-1", Category: CategoryRA, Ks: ks, HasSections: true, ReciprocalRank: 0, Section: zero}
+	oos := CaseResult{ID: "oos-1", Category: CategoryOutOfScope, Ks: ks, Section: []Recall{{}}, Pillar: []Recall{{}}}
+
+	var all, onlyNormal bytes.Buffer
+	WriteMarkdown(&all, "x", ks, []CaseResult{normal, ra, oos})
+	WriteMarkdown(&onlyNormal, "x", ks, []CaseResult{normal})
+	out := all.String()
+
+	// 最初の表の数字は、通常のケースだけのときと同じ（ra の recall 0 が平均を下げない）
+	if !strings.HasPrefix(out, onlyNormal.String()) {
+		t.Errorf("通常ケースの表が、ra・範囲外の有無で変わった:\n--- all\n%s\n--- normal only\n%s", out, onlyNormal.String())
+	}
+	if !strings.Contains(out, "見出し recall@5 (平均) | 1.000") {
+		t.Errorf("平均が 1.000 のはず:\n%s", out)
+	}
+	// 別の節に出る
+	for _, want := range []string{"### RA ケース", "### 範囲外ケース", "| ra-1 |", "| oos-1 |"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q:\n%s", want, out)
+		}
+	}
+	// ra と範囲外の行は、それぞれの節（見出しより後ろ）にだけある
+	if i := strings.Index(out, "| ra-1 |"); i < strings.Index(out, "### RA ケース") {
+		t.Errorf("ra-1 が RA の節より前にある:\n%s", out)
+	}
+	if i := strings.Index(out, "| oos-1 |"); i < strings.Index(out, "### 範囲外ケース") {
+		t.Errorf("oos-1 が範囲外の節より前にある:\n%s", out)
+	}
+	// ra / 範囲外が無いときは、節を出さない
+	if strings.Contains(onlyNormal.String(), "###") {
+		t.Errorf("ra・範囲外が無いのに節が出た:\n%s", onlyNormal.String())
+	}
+	// 柱の期待値が無いグループは 0.000 ではなく "-"
+	if !strings.Contains(out, "| 柱 recall@5 (平均・参考) | - |") {
+		t.Errorf("柱の期待値が無いグループは - のはず:\n%s", out)
+	}
+}
+
+func TestScorePassesCategory(t *testing.T) {
+	r := Score(Case{ID: "a", Category: CategoryRA, Expect: Expect{Sections: []string{"x"}}}, nil, []int{5})
+	if r.Category != CategoryRA {
+		t.Errorf("Category = %q", r.Category)
+	}
+}

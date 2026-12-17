@@ -50,6 +50,17 @@ func TestPhraseMatches(t *testing.T) {
 		{"半角カナを全角として照合する", Phrase{"サーバーレス"}, "ｻｰﾊﾞｰﾚｽ構成", true, "サーバーレス"},
 		{"合字（ﬁ）を展開して照合する", Phrase{"configuration"}, "Conﬁguration notes", true, "configuration"},
 		{"含まれなければ偽", Phrase{"ALB", "Application Load Balancer"}, "NLB を使う", false, ""},
+		// 単語の境界: 英数字の語は、前後が英数字なら一致しない
+		{"ASK は task に一致しない", Phrase{"ASK"}, "task を分けて basket に入れる", false, ""},
+		{"ASK は単独の語には一致する", Phrase{"ASK"}, "ASK を使う", true, "ASK"},
+		{"ASK は日本語が続いても一致する", Phrase{"ASK"}, "ASKの設定を行う", true, "ASK"},
+		{"S3 は S3バケット に一致する", Phrase{"S3"}, "S3バケットに置く", true, "S3"},
+		{"S3 は S30 に一致しない", Phrase{"S3"}, "S30 という型番", false, ""},
+		{"S3 は EC2S3 のような続きに一致しない", Phrase{"S3"}, "xS3", false, ""},
+		{"1回目が境界で外れても、後ろに単語があれば一致する", Phrase{"ALB"}, "SALB と ALB", true, "ALB"},
+		{"記号が続く場合は一致する", Phrase{"Lambda"}, "(Lambda), Lambda-based", true, "Lambda"},
+		{"日本語が端の言い換えは単純な部分一致", Phrase{"サーバーレス"}, "サーバーレス構成", true, "サーバーレス"},
+		{"端が日本語で、反対側が英数字のとき、その側だけ境界を見る", Phrase{"マルチAZ"}, "マルチAZ構成と マルチAZs", true, "マルチAZ"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -120,4 +131,35 @@ func TestLoadCasesCategories(t *testing.T) {
 			t.Error("柱 cost はエラーになるはず")
 		}
 	})
+}
+
+func TestLoadCasesWarnsWhenRequirementsLeakMustInclude(t *testing.T) {
+	path := t.TempDir() + "/cases.yaml"
+	src := `- id: leak
+  category: ra
+  source: s
+  requirements: Lambda と DynamoDB で API を作りたい。task も管理する。
+  expect: {sections: [s]}
+  must_include:
+    - [Lambda, AWS Lambda]
+    - [DynamoDB]
+    - [ASK]
+`
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, w, err := LoadCases(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(w, "\n")
+	for _, want := range []string{`"Lambda"`, `"DynamoDB"`} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("警告に %s が無い: %v", want, w)
+		}
+	}
+	// "task" の中の "ask" は、単語境界のため一致しない（誤警告しない）
+	if strings.Contains(joined, `"ASK"`) {
+		t.Errorf("ASK が task に誤一致した: %v", w)
+	}
 }
