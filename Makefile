@@ -3,7 +3,7 @@ export
 
 K ?= 5
 
-.PHONY: eval-run eval-from-run up down demo demo-ingest demo-ingest-sample mock extract ingest search sections server web evaluate validate-cases extract-ra test vet
+.PHONY: eval-run eval-from-run up down demo demo-ingest demo-ingest-sample mock extract ingest search sections server web evaluate validate-cases extract-ra test vet review-stats
 
 # PDF なしで試す: data/sample の短いサンプル文書（自作）を取り込む。Voyage の API キーは必要
 demo-ingest-sample:
@@ -85,3 +85,7 @@ vet:
 
 test:
 	cd backend && go test ./...
+
+# AI レビューゲートの記録を集計する。使い方: make review-stats [since=YYYY-MM-DD]
+review-stats:
+	@bash .claude/hooks/review-gate.sh stats $(since)
