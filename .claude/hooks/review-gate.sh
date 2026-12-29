@@ -228,9 +228,11 @@ if [ "$has_push" = 1 ]; then
   # bash -c 等のラッパーは引用符内が本体なので、引用符を空白化済みの $scan をそのまま使う
   if [ -n "$wrapped" ]; then words=$scan
   else words=$(printf '%s\n' "$cmd" | perl "$SCAN_PL" words) || deny "コマンドの解析に失敗しました。"; fi
-  echo "$words" | grep -Eo "git${GITOPT} +push[^;&|]*" | sed -E 's/^.* push//' | grep -Eq '[ :+](refs/heads/)?main([ )`<>]|$)| --(all|mirror)( |$)' && \
+  words=$(printf '%s' "$words" | sed -E 's/[0-9]*>&[0-9-]+//g; s/&>/>/g')
+  echo "$words" | grep -Eo "git${GITOPT} +push[^;&|]*" | sed -E 's/^.* push//' | grep -Eq '[ :+]((refs/)?heads/)?main([ )`<>]|$)| --(all|mirror|branches)([ )`<>]|$)' && \
     deny "main を宛先にした git push（--all / --mirror を含む）は禁止です。main への反映は PR 経由にしてください。"
-  echo "$words" | grep -Eq "${PRE}git${GITOPT} +(switch|checkout)( +-[^ ;&|]+)* +main([ ;&|)]|$)" && \
+  # 切り替えは最初の push より前だけを見る（push の後で main に戻るのは止めない）
+  printf '%s' "$words" | tr '\n' ';' | sed -E 's/ push([^A-Za-z0-9_-].*|$)/ push/' | grep -Eq "${PRE}git${GITOPT} +(switch|checkout)( +-[^ ;&|]+)* +main([ ;&|)]|$)" && \
     deny "main への切り替えと git push を同一コマンドに連結しないでください。"
   pdirs=$(scan_dirs dirpush) || deny "コマンドの解析に失敗しました。"
   push_ng=$(
@@ -256,7 +258,7 @@ if [ "$kind" = pr ]; then
   # 本文・タイトル中の -B 等に引きずられないよう、まず引用符除去後のコマンド本体から取り、無ければ引用符付き指定のみ生コマンドから取る
   # オプションは gh pr create の区間だけから取る（後続の grep -B などを拾わない）
   prseg=$(echo "$scan" | grep -Eo "gh( +(-R +[^ ]+|-[^ ]+))* +pr +(create|new)[^;&|]*" | head -1)
-  echo "$prseg" | grep -Eq ' (--head|-H)([ =]|$)' && \
+  echo "$prseg" | grep -Eq ' (--head([ =]|$)|-H)' && \
     deny "gh pr create --head / -H はレビュー対象を特定できないため使えません。対象ブランチに checkout してから実行してください。"
   PR_BASE=$(echo "$prseg" | sed -nE 's/.* (--base|-B)[ =]([A-Za-z0-9._\/-]+).*/\2/p' | head -1)
   [ -z "$PR_BASE" ] && PR_BASE=$(echo "$cmd" | sed -nE "s/.* (--base|-B)[ =][\"']([A-Za-z0-9._\/-]+)[\"'].*/\2/p" | head -1)
